@@ -1,0 +1,36 @@
+name: Build PlayStation Vita VPK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-vpk:
+    runs-on: ubuntu-latest
+    container:
+      image: vitasdk/vitasdk:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake with VitaSDK toolchain
+        run: |
+          mkdir -p psvita/build
+          cd psvita/build
+          cmake .. -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile ELF, SELF and VPK package
+        run: |
+          cd psvita/build
+          make -j$(nproc)
+
+      - name: Upload SierraNocturna.vpk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SierraNocturna-PSVita-VPK
+          path: psvita/build/SierraNocturna.vpk
+          if-no-files-found: error

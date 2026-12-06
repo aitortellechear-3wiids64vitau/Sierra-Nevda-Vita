@@ -1,0 +1,6 @@
+{
+  "name": "Sierra Nocturna",
+  "description": "Prototipo 3D de exploración nocturna en montaña nevada y arquitectura técnica VitaSDK/vitaGL para PlayStation Vita.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

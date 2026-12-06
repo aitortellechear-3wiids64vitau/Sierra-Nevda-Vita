@@ -1,0 +1,98 @@
+// Shader Cg optimizado para PowerVR SGX543MP4+ (PS Vita)
+// Oscuridad nocturna casi absoluta, niebla espesa fija y soporte multi-luz
+// (linterna + refugios habitados + hogueras de supervivencia).
+
+uniform float4x4 u_MVP;
+uniform float4x4 u_Model;
+uniform float3   u_CamPos;
+
+uniform float3   u_FlashPos;
+uniform float3   u_FlashDir;
+uniform float4   u_FlashParams; // x: intensity, y: inner_cos, z: outer_cos, w: range
+
+uniform float4   u_PointPosRad[4]; // xyz: worldPos, w: radius
+uniform float4   u_PointColInt[4]; // rgb: color, w: intensity
+
+uniform float3   u_FogColor;
+uniform float    u_FogDensity;
+
+uniform sampler2D u_AlbedoMap;
+uniform sampler2D u_NormalMap;
+
+struct VSIn {
+    float3 pos     : POSITION;
+    float3 normal  : NORMAL;
+    float4 tangent : TEXCOORD0;
+    float2 uv      : TEXCOORD1;
+};
+
+struct VSOut {
+    float4 pos       : POSITION;
+    float2 uv        : TEXCOORD0;
+    float3 worldPos  : TEXCOORD1;
+    half3  worldN    : TEXCOORD2;
+    half3  worldT    : TEXCOORD3;
+    half3  worldB    : TEXCOORD4;
+};
+
+VSOut main_vs(VSIn IN) {
+    VSOut OUT;
+    float4 wp = mul(u_Model, float4(IN.pos, 1.0));
+    OUT.worldPos = wp.xyz;
+    OUT.pos      = mul(u_MVP, float4(IN.pos, 1.0));
+    OUT.uv       = IN.uv;
+
+    half3 N = normalize((half3)mul((float3x3)u_Model, IN.normal));
+    half3 T = normalize((half3)mul((float3x3)u_Model, IN.tangent.xyz));
+    half3 B = cross(N, T) * (half)IN.tangent.w;
+
+    OUT.worldN = N;
+    OUT.worldT = T;
+    OUT.worldB = B;
+    return OUT;
+}
+
+half4 main_fs(VSOut IN) : COLOR {
+    half4 albedo = (half4)tex2D(u_AlbedoMap, IN.uv);
+    half3 nSample = (half3)tex2D(u_NormalMap, IN.uv).xyz * 2.0h - 1.0h;
+    half3 N = normalize(IN.worldT * nSample.x + IN.worldB * nSample.y + IN.worldN * nSample.z);
+
+    // 1. Oscuridad nocturna profunda (sin luz lunar: apenas 0.3% de penumbra)
+    half3 color = half3(0.002h, 0.004h, 0.008h) * albedo.rgb;
+    half3 V = normalize((half3)(u_CamPos - IN.worldPos));
+
+    // 2. Linterna principal (única guía clara en campo abierto)
+    float3 toFrag = IN.worldPos - u_FlashPos;
+    float  dist   = length(toFrag);
+    half3  L      = (half3)(-toFrag / max(dist, 0.001));
+    half   cosTh  = dot(-L, normalize((half3)u_FlashDir));
+    half   spot   = smoothstep((half)u_FlashParams.z, (half)u_FlashParams.y, cosTh);
+    half   atten  = saturate(1.0h - (half)(dist / u_FlashParams.w));
+    atten        *= atten;
+
+    half3 H    = normalize(L + V);
+    half  spec = pow(max(dot(N, H), 0.0h), 48.0h) * 0.62h;
+    half3 flashCol = half3(1.0h, 0.84h, 0.62h) * (half)u_FlashParams.x;
+    color += flashCol * (albedo.rgb * max(dot(N, L), 0.0h) + spec) * spot * atten;
+
+    // 3. Hogueras y luces cálidas de refugios habitados
+    for (int i = 0; i < 4; ++i) {
+        float rad = u_PointPosRad[i].w;
+        if (rad > 0.1) {
+            float3 dVec = u_PointPosRad[i].xyz - IN.worldPos;
+            float  pDist = length(dVec);
+            half   pAtt = saturate(1.0h - (half)(pDist / rad));
+            pAtt *= pAtt;
+            half3  pL = (half3)(dVec / max(pDist, 0.001));
+            color += (half3)u_PointColInt[i].rgb * (half)u_PointColInt[i].w *
+                     albedo.rgb * max(dot(N, pL), 0.0h) * pAtt;
+        }
+    }
+
+    // 4. Niebla densa negra-azulada fija
+    float camDist = length(u_CamPos - IN.worldPos);
+    half  fogFac  = 1.0h - exp(-(half)(camDist * camDist * u_FogDensity * u_FogDensity));
+    color = lerp(color, (half3)u_FogColor, saturate(fogFac));
+
+    return half4(color, 1.0h);
+}
