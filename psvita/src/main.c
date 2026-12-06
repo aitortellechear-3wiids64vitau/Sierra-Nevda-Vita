@@ -47,8 +47,13 @@ static void build_camera_view(float m[16], const float pos[3], float yaw, float 
     m[3] = 0;  m[7] = 0;  m[11] = 0;  m[15] = 1.0f;
 }
 
+unsigned int _newlib_heap_size_user = 64 * 1024 * 1024;
+
 int main(void) {
-    vita_renderer_init();
+    if (!vita_renderer_init()) {
+        sceKernelExitProcess(-1);
+        return -1;
+    }
     vita_sensors_init();
     save_ux0_ensure_dir();
 

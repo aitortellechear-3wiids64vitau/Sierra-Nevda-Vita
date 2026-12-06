@@ -108,6 +108,9 @@ static void build_chunk_geometry(TerrainChunk *chunk, int32_t cx, int32_t cz) {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, chunk->terrain_mesh.lods[0].ibo);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, i_count * sizeof(uint16_t), inds, GL_STATIC_DRAW);
 
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
     free(verts);
     free(inds);
 }
@@ -160,7 +163,6 @@ void world_streamer_render(const WorldStreamer *ws, const VitaFrustum *frustum,
     static const float identity[16] = {
         1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1
     };
-    VitaTexture dummy_tex = {0};
 
     for (int i = 0; i < MAX_ACTIVE_CHUNKS; ++i) {
         const TerrainChunk *c = &ws->chunks[i];
@@ -172,6 +174,6 @@ void world_streamer_render(const WorldStreamer *ws, const VitaFrustum *frustum,
         float dx = c->terrain_mesh.bound_center[0] - cam_pos[0];
         float dz = c->terrain_mesh.bound_center[2] - cam_pos[2];
         float dist = sqrtf(dx * dx + dz * dz);
-        vita_renderer_draw_mesh(&c->terrain_mesh, identity, &dummy_tex, &dummy_tex, dist);
+        vita_renderer_draw_mesh(&c->terrain_mesh, identity, NULL, NULL, dist);
     }
 }
