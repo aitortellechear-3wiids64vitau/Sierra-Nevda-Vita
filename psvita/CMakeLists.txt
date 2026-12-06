@@ -36,6 +36,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE
   ${VITASDK}/arm-vita-eabi/include
 )
 
+set_target_properties(${PROJECT_NAME} PROPERTIES LINKER_LANGUAGE CXX)
+
 target_link_libraries(${PROJECT_NAME}
   vitaGL
   vitashark
@@ -57,6 +59,7 @@ target_link_libraries(${PROJECT_NAME}
   SceSysmodule_stub
   SceKernelDmacMgr_stub
   mathneon
+  stdc++
   m
 )
 

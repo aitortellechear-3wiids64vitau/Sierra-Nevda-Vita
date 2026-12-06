@@ -141,12 +141,14 @@ add_executable(\${PROJECT_NAME}
   src/net/vita_net.c
 )
 
+set_target_properties(\${PROJECT_NAME} PROPERTIES LINKER_LANGUAGE CXX)
+
 target_link_libraries(\${PROJECT_NAME}
   vitaGL vitashark SceShaccCgExt SceShaccCg_stub taihen_stub
   SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub
   SceMotion_stub SceNet_stub SceNetCtl_stub SceAudio_stub
   SceAppMgr_stub SceCommonDialog_stub ScePower_stub
-  SceSysmodule_stub SceKernelDmacMgr_stub mathneon m
+  SceSysmodule_stub SceKernelDmacMgr_stub mathneon stdc++ m
 )
 
 vita_create_self(\${PROJECT_NAME}.self \${PROJECT_NAME} UNSAFE)
