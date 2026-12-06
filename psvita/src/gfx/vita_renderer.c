@@ -150,8 +150,8 @@ static void create_default_textures(void) {
 }
 
 bool vita_renderer_init(void) {
-    // 4 MB legacy pool + 16 MB margen RAM para Newlib/libshacccg + MSAA 2x
-    if (!vglInitExtended(0x400000, VITA_SCREEN_W, VITA_SCREEN_H, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_2X)) {
+    // 4 MB legacy pool + 16 MB margen RAM para Newlib/libshacccg
+    if (!vglInitExtended(0x400000, VITA_SCREEN_W, VITA_SCREEN_H, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE)) {
         return false;
     }
     vglUseExtraMem(GL_TRUE);
