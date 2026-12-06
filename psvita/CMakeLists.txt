@@ -52,6 +52,9 @@ target_link_libraries(${PROJECT_NAME}
   SceAudio_stub
   SceAudioIn_stub
   SceAppUtil_stub
+  SceAppMgr_stub
+  SceCommonDialog_stub
+  ScePower_stub
   SceSysmodule_stub
   SceKernelDmacMgr_stub
   mathneon

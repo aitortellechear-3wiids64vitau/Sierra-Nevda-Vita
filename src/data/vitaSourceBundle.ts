@@ -145,7 +145,8 @@ target_link_libraries(\${PROJECT_NAME}
   vitaGL vitashark SceShaccCg_stub SceShaccCgExt taihen_stub
   SceGxm_stub SceDisplay_stub SceCtrl_stub SceTouch_stub
   SceMotion_stub SceNet_stub SceNetCtl_stub SceAudio_stub
-  SceSysmodule_stub mathneon m
+  SceAppMgr_stub SceCommonDialog_stub ScePower_stub
+  SceSysmodule_stub SceKernelDmacMgr_stub mathneon m
 )
 
 vita_create_self(\${PROJECT_NAME}.self \${PROJECT_NAME} UNSAFE)

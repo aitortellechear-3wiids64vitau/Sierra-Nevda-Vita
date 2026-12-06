@@ -42,7 +42,7 @@ bool vita_renderer_init(void) {
     // Reservamos memoria equilibrada para el rasterizador basado en tiles (TBDR) de SGX543MP4+
     // 16 MB de parámetro buffer + 8 MB de vertex/index dinámico, dejando VRAM libre para texturas GXT.
     vglInitExtended(0, VITA_SCREEN_W, VITA_SCREEN_H, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_2X);
-    vglUseVram(GL_TRUE);
+    vglUseExtraMem(GL_TRUE);
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
@@ -85,8 +85,10 @@ bool vita_renderer_init(void) {
 }
 
 void vita_renderer_shutdown(void) {
-    if (g_terrain_prog) glDeleteProgram(g_terrain_prog);
-    vglEnd();
+    if (g_terrain_prog) {
+        glDeleteProgram(g_terrain_prog);
+        g_terrain_prog = 0;
+    }
 }
 
 void vita_renderer_begin_frame(const float view_mat[16], const float proj_mat[16]) {
@@ -212,6 +214,7 @@ bool vita_frustum_sphere_visible(const VitaFrustum *f, const float center[3], fl
 }
 
 void vita_renderer_set_lighting(const VitaFlashlight *light, const VitaAtmosphere *atmo) {
+    glUniform3fv(u_cam_pos, 1, light->pos);
     glUniform3fv(u_flash_pos, 1, light->pos);
     glUniform3fv(u_flash_dir, 1, light->dir);
     float params[4] = {
