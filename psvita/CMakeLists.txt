@@ -39,8 +39,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 target_link_libraries(${PROJECT_NAME}
   vitaGL
   vitashark
-  SceShaccCg_stub
   SceShaccCgExt
+  SceShaccCg_stub
   taihen_stub
   SceGxm_stub
   SceDisplay_stub
@@ -50,7 +50,6 @@ target_link_libraries(${PROJECT_NAME}
   SceNet_stub
   SceNetCtl_stub
   SceAudio_stub
-  SceAudioIn_stub
   SceAppUtil_stub
   SceAppMgr_stub
   SceCommonDialog_stub
@@ -65,5 +64,5 @@ vita_create_self(${PROJECT_NAME}.self ${PROJECT_NAME} UNSAFE)
 vita_create_vpk(${PROJECT_NAME}.vpk ${VITA_TITLEID} ${PROJECT_NAME}.self
   VERSION ${VITA_VERSION}
   NAME ${VITA_APP_NAME}
-  FILE assets/shaders/snow_terrain.cg assets/shaders/snow_terrain.cg
+  FILE ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/snow_terrain.cg assets/shaders/snow_terrain.cg
 )

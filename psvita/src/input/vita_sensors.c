@@ -23,8 +23,8 @@ void vita_sensors_init(void) {
 
     // Activación del IMU SixAxis de PS Vita con filtrado de deriva activado
     sceMotionStartSampling();
-    sceMotionSetGyroBiasCorrection(SCE_TRUE);
-    sceMotionSetDeadband(SCE_TRUE);
+    sceMotionSetGyroBiasCorrection(1);
+    sceMotionSetDeadband(1);
 }
 
 void vita_sensors_shutdown(void) {
