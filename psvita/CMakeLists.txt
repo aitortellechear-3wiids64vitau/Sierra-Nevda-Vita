@@ -62,7 +62,7 @@ target_link_libraries(${PROJECT_NAME}
 
 vita_create_self(${PROJECT_NAME}.self ${PROJECT_NAME} UNSAFE)
 vita_create_vpk(${PROJECT_NAME}.vpk ${VITA_TITLEID} ${PROJECT_NAME}.self
-  VERSION ${VITA_VERSION}
-  NAME ${VITA_APP_NAME}
+  VERSION "${VITA_VERSION}"
+  NAME "${VITA_APP_NAME}"
   FILE ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/snow_terrain.cg assets/shaders/snow_terrain.cg
 )
