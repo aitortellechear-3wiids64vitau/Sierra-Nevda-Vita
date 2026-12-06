@@ -7,16 +7,20 @@
 #include <stdlib.h>
 
 static uint8_t g_net_mem[128 * 1024];
+static bool    g_net_initialized = false;
 
 bool vita_net_connect(VitaNetClient *net, const char *host, uint16_t port, const char *room_code) {
     memset(net, 0, sizeof(VitaNetClient));
     net->sock_fd = -1;
     strncpy(net->room_code, room_code, sizeof(net->room_code) - 1);
 
-    sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
-    SceNetInitParam param = { .memory = g_net_mem, .size = sizeof(g_net_mem), .flags = 0 };
-    sceNetInit(&param);
-    sceNetCtlInit();
+    if (!g_net_initialized) {
+        sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
+        SceNetInitParam param = { .memory = g_net_mem, .size = sizeof(g_net_mem), .flags = 0 };
+        sceNetInit(&param);
+        sceNetCtlInit();
+        g_net_initialized = true;
+    }
 
     net->sock_fd = sceNetSocket("SierraCrossPlay", SCE_NET_AF_INET, SCE_NET_SOCK_STREAM, 0);
     if (net->sock_fd < 0) return false;
@@ -126,11 +130,14 @@ void vita_net_poll(VitaNetClient *net) {
 }
 
 void vita_net_disconnect(VitaNetClient *net) {
-    if (net->sock_fd >= 0) {
+    if (net && net->sock_fd >= 0) {
         sceNetSocketClose(net->sock_fd);
         net->sock_fd = -1;
     }
-    net->connected = false;
-    sceNetCtlTerm();
-    sceNetTerm();
+    if (net) net->connected = false;
+    if (g_net_initialized) {
+        sceNetCtlTerm();
+        sceNetTerm();
+        g_net_initialized = false;
+    }
 }

@@ -84,6 +84,10 @@ static void build_chunk_geometry(TerrainChunk *chunk, int32_t cx, int32_t cz,
         }
     }
 
+    if (!chunk->vbo[0]) {
+        glGenBuffers(3, chunk->vbo);
+    }
+
     if (!chunk->ibo) {
         uint32_t i_count = (uint32_t)(N - 1) * (uint32_t)(N - 1) * 6u;
         uint16_t *inds = (uint16_t *)malloc(i_count * sizeof(uint16_t));
@@ -161,6 +165,12 @@ void world_streamer_free(WorldStreamer *ws) {
     for (int i = 0; i < MAX_ACTIVE_CHUNKS; ++i) {
         free(ws->chunks[i].cpu_verts);
         ws->chunks[i].cpu_verts = NULL;
+        for (int b = 0; b < 3; ++b) {
+            if (ws->chunks[i].vbo[b]) {
+                glDeleteBuffers(1, &ws->chunks[i].vbo[b]);
+                ws->chunks[i].vbo[b] = 0;
+            }
+        }
         if (ws->chunks[i].ibo) {
             glDeleteBuffers(1, &ws->chunks[i].ibo);
             ws->chunks[i].ibo = 0;
@@ -262,9 +272,10 @@ static void draw_boulder(const WorldPropInstance *pr) {
 void world_streamer_render(const WorldStreamer *ws, const VitaFrustum *frustum,
                            const float cam_pos[3], float time_sec) {
     /* 1. Terreno nevado con iluminación en tiempo real por vértice (linterna + hogueras) */
+    uint32_t fslot = vita_renderer_frame_slot();
     for (int i = 0; i < MAX_ACTIVE_CHUNKS; ++i) {
         const TerrainChunk *c = &ws->chunks[i];
-        if (!c->loaded || !c->cpu_verts || !c->ibo) continue;
+        if (!c->loaded || !c->cpu_verts || !c->vbo[fslot] || !c->ibo) continue;
         if (!vita_frustum_sphere_visible(frustum, c->bound_center, c->bound_radius)) {
             continue;
         }
@@ -280,7 +291,7 @@ void world_streamer_render(const WorldStreamer *ws, const VitaFrustum *frustum,
                 vt->rgba[3] = 1.0f;
             }
         }
-        vita_renderer_draw_terrain_lit(c->cpu_verts, CHUNK_VERT_COUNT, c->ibo, c->index_count);
+        vita_renderer_draw_terrain_lit(c->vbo[fslot], c->cpu_verts, CHUNK_VERT_COUNT, c->ibo, c->index_count);
     }
 
     /* 2. Árboles y rocas dentro de los 42 metros visibles de niebla */

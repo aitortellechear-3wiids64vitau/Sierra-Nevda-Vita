@@ -30,6 +30,7 @@ typedef struct {
     bool    loaded;
     VitaSimpleVert *cpu_verts;
     float   normals[CHUNK_VERT_COUNT][3];
+    GLuint  vbo[3];
     GLuint  ibo;
     uint32_t index_count;
     float   bound_center[3];

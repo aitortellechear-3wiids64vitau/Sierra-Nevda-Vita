@@ -17,8 +17,8 @@
 #include "game/save_ux0.h"
 #include "net/vita_net.h"
 
-unsigned int sceUserMainThreadStackSize = 1024 * 1024;
-unsigned int _newlib_heap_size_user = 64 * 1024 * 1024;
+unsigned int sceUserMainThreadStackSize = 256 * 1024;
+unsigned int _newlib_heap_size_user = 32 * 1024 * 1024;
 
 typedef enum {
     SCREEN_TITLE = 0,
@@ -354,6 +354,7 @@ int main(void) {
     float drive_obs_z[10];
 
     boot_log("3: entering loop");
+    bool first_frame_logged = false;
     uint64_t prev_tick = sceKernelGetProcessTimeWide();
 
     while (true) {
@@ -791,6 +792,7 @@ int main(void) {
                             proj[2*4+r]*view[c*4+2] + proj[3*4+r]*view[c*4+3];
         vita_frustum_extract(&frustum, vp);
 
+        if (!first_frame_logged) boot_log("4: begin_frame");
         vita_renderer_set_lighting(&flashlight, &atmo);
         vita_renderer_begin_frame(view, proj);
 
@@ -805,7 +807,9 @@ int main(void) {
             vita_renderer_draw_box(drive_x, 1.15f, player.pos[2] - 1.4f, 1.8f, 0.45f, 1.5f, 0.0f,
                                    VITA_MAT_METAL, 0.30f, 0.56f, 0.34f, 0.12f);
         } else {
+            if (!first_frame_logged) boot_log("5: world_streamer_render");
             world_streamer_render(world, &frustum, player.pos, atmo.time_sec);
+            if (!first_frame_logged) boot_log("6: village_render_scene");
             village_render_scene(villages, survival, proc_world, journal, player.pos, atmo.time_sec);
         }
 
@@ -965,7 +969,12 @@ int main(void) {
             vita_ui_end();
         }
 
+        if (!first_frame_logged) boot_log("7: end_frame");
         vita_renderer_end_frame();
+        if (!first_frame_logged) {
+            boot_log("8: frame 1 OK");
+            first_frame_logged = true;
+        }
     }
 
     vita_net_disconnect(net);

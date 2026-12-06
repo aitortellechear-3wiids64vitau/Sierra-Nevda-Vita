@@ -89,6 +89,7 @@ typedef enum {
 
 bool vita_renderer_init(void);
 void vita_renderer_shutdown(void);
+uint32_t vita_renderer_frame_slot(void);
 void vita_renderer_begin_frame(const float view_mat[16], const float proj_mat[16]);
 void vita_renderer_end_frame(void);
 
@@ -122,8 +123,8 @@ void vita_renderer_draw_mesh(const VitaMesh *mesh, const float model_mat[16],
                              const VitaTexture *albedo, const VitaTexture *normal_map,
                              float dist_to_cam);
 
-/* Dibujado rápido de chunks de terreno con color de iluminación por vértice */
-void vita_renderer_draw_terrain_lit(const VitaSimpleVert *verts, uint32_t vert_count,
+/* Dibujado rápido de chunks de terreno con VBO+IBO en GPU */
+void vita_renderer_draw_terrain_lit(GLuint vbo, const VitaSimpleVert *verts, uint32_t vert_count,
                                     GLuint ibo, uint32_t index_count);
 
 /* Capa 2D HUD y menús (960x544) con fuente bitmap nativa */

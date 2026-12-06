@@ -15,8 +15,8 @@ set(VITA_APP_NAME "Sierra Nocturna")
 set(VITA_TITLEID  "SNOC00001")
 set(VITA_VERSION  "01.00")
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -mfloat-abi=hard -mfpu=neon -ffast-math -Wall")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -mfloat-abi=hard -mfpu=neon -ffast-math -std=c++17")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wall")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2 -std=c++17")
 
 add_executable(${PROJECT_NAME}
   src/main.c
@@ -42,8 +42,9 @@ target_link_libraries(${PROJECT_NAME}
   vitaGL
   vitashark
   SceShaccCgExt
-  SceShaccCg_stub
+  SceShaccCg_stub_weak
   taihen_stub
+  mathneon
   SceGxm_stub
   SceDisplay_stub
   SceCtrl_stub
@@ -58,7 +59,6 @@ target_link_libraries(${PROJECT_NAME}
   ScePower_stub
   SceSysmodule_stub
   SceKernelDmacMgr_stub
-  mathneon
   stdc++
   m
 )

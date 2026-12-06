@@ -20,6 +20,27 @@ static VitaTexture g_tex_font  = {0};
 static VitaMesh g_unit_box  = {0};
 static VitaMesh g_unit_cone = {0};
 static VitaMesh g_unit_cyl  = {0};
+static GLuint   g_ui_vbos[3] = {0, 0, 0};
+static uint32_t g_frame_idx = 0;
+
+#define MAX_UI_VERTS 4096
+#define MAX_UI_CMDS  256
+
+typedef struct {
+    float x, y, z, u, v;
+} VitaUiVert;
+
+typedef struct {
+    GLuint   tex_id;
+    float    r, g, b, a;
+    uint16_t start;
+    uint16_t count;
+} VitaUiCmd;
+
+static VitaUiVert g_ui_verts[MAX_UI_VERTS];
+static int        g_ui_vert_count = 0;
+static VitaUiCmd  g_ui_cmds[MAX_UI_CMDS];
+static int        g_ui_cmd_count = 0;
 
 /* Fuente 5x7 compacta para ASCII 32..95 (los minúsculas se mapean limpiamente o se dibujan en mayúscula legible) */
 static const uint8_t k_font_5x7[64][5] = {
@@ -315,7 +336,7 @@ bool vita_renderer_init(void) {
     /* IMPORTANTE: vglUseExtraMem debe configurarse ANTES de vglInitExtended */
     vglUseExtraMem(GL_TRUE);
 
-    if (!vglInitExtended(0x400000, VITA_SCREEN_W, VITA_SCREEN_H, 0x1000000, SCE_GXM_MULTISAMPLE_NONE)) {
+    if (!vglInitExtended(0x100000, VITA_SCREEN_W, VITA_SCREEN_H, 0x1800000, SCE_GXM_MULTISAMPLE_NONE)) {
         return false;
     }
 
@@ -325,7 +346,7 @@ bool vita_renderer_init(void) {
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
 
-    /* PRIMER SWAP INMEDIATO: detiene el logo giratorio de vitaGL en <20ms antes de cargar mundo */
+    /* PRIMER SWAP INMEDIATO: detiene el logo giratorio de vitaGL en <20ms */
     glClearColor(0.006f, 0.010f, 0.020f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     vglSwapBuffers(GL_FALSE);
@@ -339,10 +360,22 @@ bool vita_renderer_init(void) {
 
     create_procedural_textures();
     create_unit_primitives();
+    glGenBuffers(3, g_ui_vbos);
+    g_frame_idx = 0;
     return true;
 }
 
+uint32_t vita_renderer_frame_slot(void) {
+    return g_frame_idx % 3u;
+}
+
 void vita_renderer_shutdown(void) {
+    for (int i = 0; i < 3; ++i) {
+        if (g_ui_vbos[i]) {
+            glDeleteBuffers(1, &g_ui_vbos[i]);
+            g_ui_vbos[i] = 0;
+        }
+    }
     vita_mesh_free(&g_unit_box);
     vita_mesh_free(&g_unit_cone);
     vita_mesh_free(&g_unit_cyl);
@@ -380,13 +413,15 @@ void vita_renderer_begin_frame(const float view_mat[16], const float proj_mat[16
 
     float fog_col[4] = { bg_r, bg_g, bg_b, 1.0f };
     glEnable(GL_FOG);
-    glFogi(GL_FOG_MODE, GL_EXP2);
-    glFogf(GL_FOG_DENSITY, g_atmo.fog_density * (1.0f - 0.72f * d));
+    glFogi(GL_FOG_MODE, GL_LINEAR);
+    glFogf(GL_FOG_START, 5.0f + 18.0f * d);
+    glFogf(GL_FOG_END, 34.0f + 70.0f * d);
     glFogfv(GL_FOG_COLOR, fog_col);
 }
 
 void vita_renderer_end_frame(void) {
     vglSwapBuffers(GL_FALSE);
+    g_frame_idx++;
 }
 
 bool vita_mesh_load_vmsh(const char *path, VitaMesh *out_mesh) {
@@ -641,9 +676,9 @@ void vita_renderer_draw_mesh(const VitaMesh *mesh, const float model_mat[16],
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 }
 
-void vita_renderer_draw_terrain_lit(const VitaSimpleVert *verts, uint32_t vert_count,
+void vita_renderer_draw_terrain_lit(GLuint vbo, const VitaSimpleVert *verts, uint32_t vert_count,
                                     GLuint ibo, uint32_t index_count) {
-    if (!verts || vert_count == 0 || !ibo || index_count == 0) return;
+    if (!vbo || !verts || vert_count == 0 || !ibo || index_count == 0) return;
 
     glMatrixMode(GL_MODELVIEW);
     glLoadMatrixf(g_view);
@@ -652,26 +687,31 @@ void vita_renderer_draw_terrain_lit(const VitaSimpleVert *verts, uint32_t vert_c
     glBindTexture(GL_TEXTURE_2D, g_tex_snow.gl_id);
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizei)(vert_count * sizeof(VitaSimpleVert)), verts, GL_DYNAMIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
 
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
 
-    glVertexPointer(3, GL_FLOAT, sizeof(VitaSimpleVert), verts[0].pos);
-    glTexCoordPointer(2, GL_FLOAT, sizeof(VitaSimpleVert), verts[0].uv);
-    glColorPointer(4, GL_FLOAT, sizeof(VitaSimpleVert), verts[0].rgba);
+    glVertexPointer(3, GL_FLOAT, sizeof(VitaSimpleVert), (void *)0);
+    glTexCoordPointer(2, GL_FLOAT, sizeof(VitaSimpleVert), (void *)(3 * sizeof(float)));
+    glColorPointer(4, GL_FLOAT, sizeof(VitaSimpleVert), (void *)(5 * sizeof(float)));
 
     glDrawElements(GL_TRIANGLES, index_count, GL_UNSIGNED_SHORT, 0);
 
     glDisableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 }
 
 void vita_ui_begin(void) {
+    g_ui_vert_count = 0;
+    g_ui_cmd_count  = 0;
+
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_FOG);
     glDisable(GL_CULL_FACE);
@@ -686,20 +726,58 @@ void vita_ui_begin(void) {
 }
 
 void vita_ui_end(void) {
+    GLuint vbo = g_ui_vbos[vita_renderer_frame_slot()];
+    if (vbo && g_ui_vert_count > 0 && g_ui_cmd_count > 0) {
+        glEnable(GL_TEXTURE_2D);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glBufferData(GL_ARRAY_BUFFER,
+                     (GLsizei)((size_t)g_ui_vert_count * sizeof(VitaUiVert)),
+                     g_ui_verts, GL_DYNAMIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+        glDisableClientState(GL_COLOR_ARRAY);
+
+        glVertexPointer(3, GL_FLOAT, sizeof(VitaUiVert), (void *)0);
+        glTexCoordPointer(2, GL_FLOAT, sizeof(VitaUiVert), (void *)(3 * sizeof(float)));
+
+        for (int i = 0; i < g_ui_cmd_count; ++i) {
+            const VitaUiCmd *cmd = &g_ui_cmds[i];
+            glBindTexture(GL_TEXTURE_2D, cmd->tex_id);
+            glColor4f(cmd->r, cmd->g, cmd->b, cmd->a);
+            glDrawArrays(GL_TRIANGLES, (GLint)cmd->start, (GLsizei)cmd->count);
+        }
+
+        glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+        glDisableClientState(GL_VERTEX_ARRAY);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    }
+
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
 }
 
+static void push_ui_cmd(GLuint tex_id, uint16_t start, uint16_t count,
+                        float r, float g, float b, float a) {
+    if (!tex_id || count == 0 || g_ui_cmd_count >= MAX_UI_CMDS) return;
+    g_ui_cmds[g_ui_cmd_count++] = (VitaUiCmd){
+        .tex_id = tex_id, .r = r, .g = g, .b = b, .a = a,
+        .start = start, .count = count
+    };
+}
+
 void vita_ui_rect(float x, float y, float w, float h, float r, float g, float b, float a) {
-    glDisable(GL_TEXTURE_2D);
-    glColor4f(r, g, b, a);
-    glBegin(GL_QUADS);
-        glVertex2f(x,     y);
-        glVertex2f(x + w, y);
-        glVertex2f(x + w, y + h);
-        glVertex2f(x,     y + h);
-    glEnd();
+    if (!g_tex_white.gl_id || (g_ui_vert_count + 6) > MAX_UI_VERTS) return;
+    uint16_t start = (uint16_t)g_ui_vert_count;
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x,     y,     0.0f, 0.0f, 0.0f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x + w, y,     0.0f, 1.0f, 0.0f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x + w, y + h, 0.0f, 1.0f, 1.0f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x,     y,     0.0f, 0.0f, 0.0f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x + w, y + h, 0.0f, 1.0f, 1.0f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x,     y + h, 0.0f, 0.0f, 1.0f };
+    push_ui_cmd(g_tex_white.gl_id, start, 6, r, g, b, a);
 }
 
 void vita_ui_rect_outline(float x, float y, float w, float h, float t,
@@ -719,16 +797,13 @@ void vita_ui_text(float x, float y, float scale, float r, float g, float b, floa
     vsnprintf(msg, sizeof(msg), fmt, args);
     va_end(args);
 
-    glEnable(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, g_tex_font.gl_id);
-    glColor4f(r, g, b, a);
-
     float gw = 6.5f * scale;
     float gh = 8.0f * scale;
     float cx = x;
+    uint16_t start = (uint16_t)g_ui_vert_count;
+    uint16_t vc = 0;
 
-    glBegin(GL_QUADS);
-    for (int i = 0; msg[i] != '\0'; ++i) {
+    for (int i = 0; msg[i] != '\0' && (g_ui_vert_count + 6) <= MAX_UI_VERTS; ++i) {
         unsigned char ch = (unsigned char)msg[i];
         if (ch == '\n') {
             cx = x;
@@ -745,11 +820,14 @@ void vita_ui_text(float x, float y, float scale, float r, float g, float b, floa
         float u1 = u0 + (7.0f / 128.0f);
         float v1 = v0 + (8.0f / 32.0f);
 
-        glTexCoord2f(u0, v0); glVertex2f(cx,      y);
-        glTexCoord2f(u1, v0); glVertex2f(cx + gw, y);
-        glTexCoord2f(u1, v1); glVertex2f(cx + gw, y + gh);
-        glTexCoord2f(u0, v1); glVertex2f(cx,      y + gh);
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx,      y,      0.0f, u0, v0 };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + gw, y,      0.0f, u1, v0 };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + gw, y + gh, 0.0f, u1, v1 };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx,      y,      0.0f, u0, v0 };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + gw, y + gh, 0.0f, u1, v1 };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx,      y + gh, 0.0f, u0, v1 };
+        vc += 6;
         cx += gw;
     }
-    glEnd();
+    push_ui_cmd(g_tex_font.gl_id, start, vc, r, g, b, a);
 }
