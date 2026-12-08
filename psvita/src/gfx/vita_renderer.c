@@ -336,9 +336,11 @@ bool vita_renderer_init(void) {
     /* IMPORTANTE: vglUseExtraMem debe configurarse ANTES de vglInitExtended */
     vglUseExtraMem(GL_TRUE);
 
-    if (!vglInitExtended(0x100000, VITA_SCREEN_W, VITA_SCREEN_H, 0x1800000, SCE_GXM_MULTISAMPLE_NONE)) {
-        return false;
-    }
+    /* vitaGL's GLboolean return value reports whether it had to fall back
+       to a smaller framebuffer resolution; GL_FALSE is the normal success
+       case when the requested 960x544 resolution is supported.
+       It is NOT an initialization-success flag, so do not abort on GL_FALSE. */
+    (void)vglInitExtended(0x100000, VITA_SCREEN_W, VITA_SCREEN_H, 0x1800000, SCE_GXM_MULTISAMPLE_NONE);
 
     glViewport(0, 0, VITA_SCREEN_W, VITA_SCREEN_H);
     glEnable(GL_DEPTH_TEST);
