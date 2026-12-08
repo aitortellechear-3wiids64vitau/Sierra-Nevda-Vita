@@ -59,7 +59,7 @@ export const ACHIEVEMENTS_CATALOG: AchievementDefinition[] = [
   {
     id: 'mechanic_master',
     title: 'Mecánico del Valle',
-    description: 'Repara una camioneta oxidada con 3 piezas en modo Relaxed.',
+    description: 'Repara una camioneta oxidada con 5 piezas en modo Relaxed.',
     points: 25,
   },
   {

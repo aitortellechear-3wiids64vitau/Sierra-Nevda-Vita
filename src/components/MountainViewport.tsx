@@ -4,11 +4,12 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import {
   Award,
   Car,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
-  Compass,
+  Copy,
   Download,
   Eye,
   Flame,
@@ -68,6 +69,7 @@ import {
 } from '../three/worldAssets';
 import type { MountainAudioEngine } from '../three/mountainAudio';
 import { PaperMapModal } from './PaperMapModal';
+import { RealisticCompassHud } from './RealisticCompassHud';
 import {
   ACHIEVEMENTS_CATALOG,
   SAVE_SLOTS,
@@ -98,6 +100,7 @@ interface MountainViewportProps {
   ) => SaveGameData;
   onLoadFromSlot: (save: SaveGameData) => void;
   onSeedSyncedFromServer?: (seed: number) => void;
+  onDifficultySyncedFromServer?: (difficulty: GameDifficulty) => void;
   onExitToMenu: () => void;
   audioEngine: MountainAudioEngine;
 }
@@ -106,6 +109,7 @@ type GameOutcome = null | 'escaped_hardcore' | 'escaped_relaxed' | 'timeout' | '
 
 const FIXED_FOG_DENSITY = 0.084;
 const HARDCORE_LIMIT_SEC = 15 * 60;
+const REQUIRED_TRUCK_PARTS = 5;
 const _vec3A = new THREE.Vector3();
 const _vec3B = new THREE.Vector3();
 const _quatA = new THREE.Quaternion();
@@ -117,14 +121,6 @@ const _nightHemiGround = new THREE.Color(0x010204);
 const _sunnyHemiGround = new THREE.Color(0xb8c8d8);
 const _nightRim = new THREE.Color(0x101c30);
 const _sunnyRim = new THREE.Color(0xfff1cf);
-
-function formatCardinal(yawRad: number): { label: string; deg: number } {
-  const rawDeg = ((-yawRad * 180) / Math.PI) % 360;
-  const deg = (rawDeg + 360) % 360;
-  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
-  const idx = Math.round(deg / 45) % 8;
-  return { label: dirs[idx], deg: Math.round(deg) };
-}
 
 function formatTimerMMSS(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds));
@@ -152,6 +148,7 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
   onSaveToSlot,
   onLoadFromSlot,
   onSeedSyncedFromServer,
+  onDifficultySyncedFromServer,
   onExitToMenu,
   audioEngine,
 }) => {
@@ -176,6 +173,7 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
   const [mapMarkers, setMapMarkers] = useState<MapMarkerPin[]>([]);
   const [landmarks, setLandmarks] = useState<GeneratedLandmark[]>([]);
   const [onlineCount, setOnlineCount] = useState(1);
+  const [copiedRoomInvite, setCopiedRoomInvite] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [achievementBanner, setAchievementBanner] = useState<string | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -191,7 +189,7 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
       text:
         difficulty === 'hardcore'
           ? 'Modo Hardcore: localiza el helicóptero de rescate en menos de 15:00.'
-          : 'Modo Relaxed: busca 3 piezas mecánicas, repara una de las 5 camionetas oxidadas y escapa por el desfiladero.',
+          : 'Modo Relaxed: busca 5 piezas mecánicas, repara una de las 5 camionetas oxidadas y escapa por el desfiladero.',
       timestamp: Date.now(),
     },
   ]);
@@ -226,6 +224,9 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
     hardcoreTimeLeftSec: HARDCORE_LIMIT_SEC,
     zoneName: 'Zona de Caída',
     distanceToBeacon: 125,
+    objectiveLabel: difficulty === 'hardcore' ? 'Helicóptero' : 'Piezas',
+    objectiveBearingRad: 0,
+    objectiveDistM: 125,
     nearbyPrompt: null,
     nearbyStructureId: null,
     nearbyStructureKind: null,
@@ -262,6 +263,8 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
   const initialSaveRef = useRef(initialSave);
   const inspectingIdRef = useRef(inspectingClueId);
   inspectingIdRef.current = inspectingClueId;
+  const activeDialogueRef = useRef(activeDialogue);
+  activeDialogueRef.current = activeDialogue;
   const mapOpenRef = useRef(mapOpen);
   mapOpenRef.current = mapOpen;
   const pausedRef = useRef(isPaused || isTabHidden);
@@ -276,6 +279,7 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
     onCollectGarment,
     onUnlockAchievement,
     onSeedSyncedFromServer,
+    onDifficultySyncedFromServer,
   });
   callbacksRef.current = {
     onInitWorldItems,
@@ -284,6 +288,7 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
     onCollectGarment,
     onUnlockAchievement,
     onSeedSyncedFromServer,
+    onDifficultySyncedFromServer,
   };
 
   const virtualInputRef = useRef({ moveX: 0, moveY: 0, lookX: 0, lookY: 0 });
@@ -531,7 +536,7 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
       world.trucks.forEach((tr) => {
         const inst = loadedSave.trucksInstalled[tr.state.id] || 0;
         tr.state.partsInstalled = inst;
-        if (inst >= 3) {
+        if (inst >= REQUIRED_TRUCK_PARTS) {
           tr.headlight.intensity = 28;
           tr.headlightBulbMat.emissiveIntensity = 3.2;
         }
@@ -599,10 +604,12 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
       });
     }
 
-    // Jugadores remotos (Online Cross-Play PS Vita <-> Web)
+    // Jugadores remotos (Online Cross-Play Web <-> Web y PS Vita <-> Web)
     const remotePlayers = new Map<string, RemotePlayer>();
     const remoteAvatars = new Map<string, ReturnType<typeof createSurvivorAvatar>>();
     let ws: WebSocket | null = null;
+    let reconnectTimer = 0;
+    let isDisposedForNet = false;
     let selfNetId = '';
 
     const upsertRemotePlayer = (rp: RemotePlayer) => {
@@ -631,15 +638,28 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
       setOnlineCount(1 + remotePlayers.size);
     };
 
-    if (gameMode === 'online') {
+    const applyTruckSync = (truckId: string, partsInstalled: number) => {
+      const tr = world.trucks.find((item) => item.state.id === truckId);
+      if (!tr) return;
+      tr.state.partsInstalled = Math.max(tr.state.partsInstalled, Math.min(REQUIRED_TRUCK_PARTS, partsInstalled));
+      if (tr.state.partsInstalled >= REQUIRED_TRUCK_PARTS) {
+        tr.headlight.intensity = 28;
+        tr.headlightBulbMat.emissiveIntensity = 3.2;
+      }
+    };
+
+    const connectOnlineSocket = () => {
+      if (isDisposedForNet || gameMode !== 'online') return;
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${window.location.host}/ws`);
-      ws.onopen = () => {
-        ws?.send(
+      const socket = new WebSocket(`${proto}//${window.location.host}/ws`);
+      ws = socket;
+      socket.onopen = () => {
+        socket.send(
           JSON.stringify({
             type: 'room:join',
             roomCode,
             seed,
+            difficulty,
             name: playerName || 'Explorador Web',
             platform: 'web',
             x: p1.x,
@@ -653,13 +673,19 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
           })
         );
       };
-      ws.onmessage = (ev) => {
+      socket.onmessage = (ev) => {
         try {
           const msg = JSON.parse(String(ev.data));
           if (msg.type === 'room:init') {
             selfNetId = msg.selfId;
             if (typeof msg.seed === 'number' && msg.seed !== seed) {
               callbacksRef.current.onSeedSyncedFromServer?.(msg.seed);
+            }
+            if (
+              (msg.difficulty === 'hardcore' || msg.difficulty === 'relaxed') &&
+              msg.difficulty !== difficulty
+            ) {
+              callbacksRef.current.onDifficultySyncedFromServer?.(msg.difficulty);
             }
             (msg.players as RemotePlayer[])?.forEach(upsertRemotePlayer);
             (msg.structures as BuiltStructure[])?.forEach((st) => {
@@ -672,10 +698,15 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
               const b = world.buildings.find((item) => item.id === bid);
               if (b) remodelAbandonedBuilding(b);
             });
+            if (msg.trucksInstalled && typeof msg.trucksInstalled === 'object') {
+              Object.entries(msg.trucksInstalled as Record<string, number>).forEach(([tid, count]) => {
+                if (typeof count === 'number') applyTruckSync(tid, count);
+              });
+            }
             if (Array.isArray(msg.chatHistory)) {
               setChatMessages((prev) => [...prev.slice(0, 1), ...(msg.chatHistory as ChatMessage[])]);
             }
-            showToast(`Conectado a sala ${msg.roomCode} (PS Vita ↔ Web)`);
+            showToast(`Sala ${msg.roomCode} conectada (Web ↔ Web / PS Vita)`);
           } else if (msg.type === 'player:joined' || msg.type === 'player:moved') {
             upsertRemotePlayer(msg.player as RemotePlayer);
           } else if (msg.type === 'player:left') {
@@ -697,6 +728,8 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
           } else if (msg.type === 'building:remodeled') {
             const b = world.buildings.find((item) => item.id === msg.buildingId);
             if (b) remodelAbandonedBuilding(b);
+          } else if (msg.type === 'truck:updated') {
+            applyTruckSync(String(msg.truckId), Number(msg.partsInstalled) || 0);
           } else if (msg.type === 'chat:message' && msg.message) {
             setChatMessages((prev) => [...prev.slice(-45), msg.message as ChatMessage]);
           }
@@ -704,6 +737,15 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
           // Ignorar paquetes inválidos
         }
       };
+      socket.onclose = () => {
+        if (!isDisposedForNet && gameMode === 'online') {
+          reconnectTimer = window.setTimeout(connectOnlineSocket, 2500);
+        }
+      };
+    };
+
+    if (gameMode === 'online') {
+      connectOnlineSocket();
     }
 
     // Inspector 3D frente a cámara
@@ -1014,17 +1056,17 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
       }
       if (difficulty === 'relaxed') {
         for (const tr of world.trucks) {
-          if (Math.hypot(p2.x - tr.state.x, p2.z - tr.state.z) <= 4.2 && tr.state.partsInstalled < 3) {
+          if (Math.hypot(p2.x - tr.state.x, p2.z - tr.state.z) <= 4.2 && tr.state.partsInstalled < REQUIRED_TRUCK_PARTS) {
             if (p2.truckParts > 0) {
-              const needed = Math.min(3 - tr.state.partsInstalled, p2.truckParts);
+              const needed = Math.min(REQUIRED_TRUCK_PARTS - tr.state.partsInstalled, p2.truckParts);
               tr.state.partsInstalled += needed;
               p2.truckParts -= needed;
-              if (tr.state.partsInstalled >= 3) {
+              if (tr.state.partsInstalled >= REQUIRED_TRUCK_PARTS) {
                 tr.headlight.intensity = 28;
                 tr.headlightBulbMat.emissiveIntensity = 3.2;
                 unlockAchievement('mechanic_master');
               }
-              showToast(`J2 instaló piezas en ${tr.state.label} (${tr.state.partsInstalled}/3)`);
+              showToast(`J2 instaló piezas en ${tr.state.label} (${tr.state.partsInstalled}/${REQUIRED_TRUCK_PARTS})`);
               return;
             }
           }
@@ -1068,7 +1110,7 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
         setInspectingClueId(null);
         return;
       }
-      if (activeDialogue) {
+      if (activeDialogueRef.current) {
         setActiveDialogue(null);
         return;
       }
@@ -1099,28 +1141,37 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
         }
       }
 
-      // 0b. Reparar / Subir a una de las 5 Camionetas Oxidadas en Modo RELAXED
+      // 0b. Reparar / Subir a una de las 5 Camionetas Oxidadas en Modo RELAXED (5 piezas)
       if (difficulty === 'relaxed') {
         for (const tr of world.trucks) {
           const dTruck = Math.hypot(p1.x - tr.state.x, p1.z - tr.state.z);
           if (dTruck <= 4.2) {
-            if (tr.state.partsInstalled < 3) {
+            if (tr.state.partsInstalled < REQUIRED_TRUCK_PARTS) {
               if (p1.truckParts > 0) {
-                const needed = Math.min(3 - tr.state.partsInstalled, p1.truckParts);
+                const needed = Math.min(REQUIRED_TRUCK_PARTS - tr.state.partsInstalled, p1.truckParts);
                 tr.state.partsInstalled += needed;
                 p1.truckParts -= needed;
-                if (tr.state.partsInstalled >= 3) {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                  ws.send(
+                    JSON.stringify({
+                      type: 'truck:install',
+                      truckId: tr.state.id,
+                      partsInstalled: tr.state.partsInstalled,
+                    })
+                  );
+                }
+                if (tr.state.partsInstalled >= REQUIRED_TRUCK_PARTS) {
                   tr.headlight.intensity = 28;
                   tr.headlightBulbMat.emissiveIntensity = 3.2;
                   audioEngine.playClueChime();
                   unlockAchievement('mechanic_master');
-                  showToast(`${tr.state.label} reparada. Pulsa [E] para conducir al desfiladero.`);
+                  showToast(`${tr.state.label} reparada (5/5). Pulsa [E] para conducir al desfiladero.`);
                 } else {
-                  showToast(`${tr.state.label}: ${tr.state.partsInstalled}/3 piezas instaladas`);
+                  showToast(`${tr.state.label}: ${tr.state.partsInstalled}/${REQUIRED_TRUCK_PARTS} piezas instaladas`);
                 }
               } else {
                 showToast(
-                  `${tr.state.label} (${tr.state.partsInstalled}/3 piezas). Busca piezas mecánicas por las cabañas.`
+                  `${tr.state.label} (${tr.state.partsInstalled}/${REQUIRED_TRUCK_PARTS} piezas). Busca piezas mecánicas por las cabañas.`
                 );
               }
               return;
@@ -1282,7 +1333,7 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
       if (code === 'Escape') {
         if (inspectingIdRef.current) setInspectingClueId(null);
         else if (mapOpenRef.current) setMapOpen(false);
-        else if (activeDialogue) setActiveDialogue(null);
+        else if (activeDialogueRef.current) setActiveDialogue(null);
         else setIsPaused((prev) => !prev);
         return;
       }
@@ -1498,13 +1549,14 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
         if (p1.garmentIds.size >= 4) unlockAchievement('warm_wardrobe');
 
         if (elapsed % 1 < dt) {
-          setSettings((prev) => ({
-            ...prev,
-            frostLevel:
+          setSettings((prev) => {
+            const nextFrost =
               surfaceInfo.inWarmRefuge || nearCampfire || drivingTruck
                 ? Math.max(0, prev.frostLevel - 0.06)
-                : Math.min(0.72, prev.frostLevel + 0.015),
-          }));
+                : Math.min(0.72, prev.frostLevel + 0.015);
+            if (Math.abs(nextFrost - prev.frostLevel) < 0.001) return prev;
+            return { ...prev, frostLevel: nextFrost };
+          });
         }
 
         // Conducción de camioneta reparada o movimiento a pie
@@ -1892,9 +1944,9 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
           for (const tr of world.trucks) {
             if (Math.hypot(p1.x - tr.state.x, p1.z - tr.state.z) <= 4.2) {
               nearbyPrompt =
-                tr.state.partsInstalled >= 3
+                tr.state.partsInstalled >= REQUIRED_TRUCK_PARTS
                   ? `Conducir ${tr.state.label} (E)`
-                  : `Reparar ${tr.state.label} (${tr.state.partsInstalled}/3 piezas) · (E)`;
+                  : `Reparar ${tr.state.label} (${tr.state.partsInstalled}/${REQUIRED_TRUCK_PARTS} piezas) · (E)`;
               break;
             }
           }
@@ -2012,6 +2064,55 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
           telemetryTimer = 0;
           const nearSt = findNearestStructure(p1.x, p1.z, 4.5);
           const nearAb = findNearestAbandonedBuilding(p1.x, p1.z);
+
+          let objX = world.towerPos.x;
+          let objZ = world.towerPos.z;
+          let objLabel = 'Torre';
+          if (difficulty === 'hardcore' && world.helicopter) {
+            objX = world.helicopter.pos.x;
+            objZ = world.helicopter.pos.z;
+            objLabel = 'Heli';
+          } else if (difficulty === 'relaxed') {
+            if (drivingTruck && world.passExitPos) {
+              objX = world.passExitPos.x;
+              objZ = world.passExitPos.z;
+              objLabel = 'Salida';
+            } else {
+              const readyTruck = world.trucks.find((tr) => tr.state.partsInstalled >= REQUIRED_TRUCK_PARTS);
+              if (readyTruck) {
+                objX = readyTruck.state.x;
+                objZ = readyTruck.state.z;
+                objLabel = 'Camioneta';
+              } else if (p1.truckParts < REQUIRED_TRUCK_PARTS) {
+                let bestPartDist = Infinity;
+                for (const tp of truckPartsState) {
+                  if (!tp.collected) {
+                    const d = Math.hypot(tp.worldPos[0] - p1.x, tp.worldPos[2] - p1.z);
+                    if (d < bestPartDist) {
+                      bestPartDist = d;
+                      objX = tp.worldPos[0];
+                      objZ = tp.worldPos[2];
+                      objLabel = 'Pieza';
+                    }
+                  }
+                }
+              } else {
+                let bestTruckDist = Infinity;
+                for (const tr of world.trucks) {
+                  const d = Math.hypot(tr.state.x - p1.x, tr.state.z - p1.z);
+                  if (d < bestTruckDist) {
+                    bestTruckDist = d;
+                    objX = tr.state.x;
+                    objZ = tr.state.z;
+                    objLabel = 'Camioneta';
+                  }
+                }
+              }
+            }
+          }
+          const objectiveBearingRad = Math.atan2(objX - p1.x, -(objZ - p1.z));
+          const objectiveDistM = Math.hypot(objX - p1.x, objZ - p1.z);
+
           setTelemetry({
             playerX: p1.x,
             playerY: p1.y,
@@ -2033,6 +2134,9 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
             hardcoreTimeLeftSec: hardcoreTimeLeft,
             zoneName: drivingTruck ? drivingTruck.state.label : surfaceInfo.zoneName,
             distanceToBeacon: Math.hypot(p1.x - world.towerPos.x, p1.z - world.towerPos.z),
+            objectiveLabel: objLabel,
+            objectiveBearingRad,
+            objectiveDistM,
             nearbyPrompt,
             nearbyStructureId: nearSt?.id || null,
             nearbyStructureKind: nearSt?.kind || null,
@@ -2110,6 +2214,8 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
 
     return () => {
       disposed = true;
+      isDisposedForNet = true;
+      window.clearTimeout(reconnectTimer);
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       ws?.close();
@@ -2139,7 +2245,6 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
   const activeClue = clues.find((c) => c.id === inspectingClueId) || null;
   const collectedCluesCount = clues.filter((c) => c.collected).length;
   const equippedGarmentsCount = garments.filter((g) => g.collected).length;
-  const compass = formatCardinal(telemetry.yawRad);
 
   return (
     <div className="relative w-full h-full bg-[#010205] overflow-hidden select-none flex items-center justify-center">
@@ -2208,7 +2313,7 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
             ) : (
               <span className="font-mono tabular-nums flex items-center gap-1 text-sky-300">
                 <Car className="w-3 h-3" />
-                Piezas: {telemetry.truckParts}/3
+                Piezas: {telemetry.truckParts}/5
               </span>
             )}
             <span className="text-slate-500">·</span>
@@ -2275,8 +2380,8 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
                 const cb = Math.round(rp.coldBar ?? 100);
                 return (
                   <div key={rp.id} className="flex items-center gap-2 text-[11px]">
-                    <span className="text-slate-200 font-medium w-24 truncate">
-                      {rp.name} {rp.platform === 'psvita' ? '[Vita]' : ''}
+                    <span className="text-slate-200 font-medium w-28 truncate">
+                      {rp.name} {rp.platform === 'psvita' ? '[Vita]' : '[Web]'}
                     </span>
                     <div className="w-20 h-1.5 bg-slate-800 rounded-full overflow-hidden">
                       <div
@@ -2353,36 +2458,53 @@ export const MountainViewport: React.FC<MountainViewportProps> = ({
           </div>
         )}
 
-        {/* Brújula + Botón Menú (Pausa sin borrar partida) */}
-        <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
-          <div className="pointer-events-none flex items-center gap-2.5 bg-[#070c16]/92 border border-white/15 px-3 py-1.5 rounded-lg">
-            <div className="w-7 h-7 rounded-full border border-amber-400/50 flex items-center justify-center bg-[#0d1524]">
-              <Compass
-                className="w-4 h-4 text-amber-400 transition-transform duration-100"
-                style={{ transform: `rotate(${-compass.deg}deg)` }}
-              />
-            </div>
-            <div className="font-mono tabular-nums text-xs leading-tight">
-              <div className="text-white font-semibold">
-                {compass.label} · {compass.deg}°
-              </div>
-              <div className="text-[10px] text-slate-400">
-                [{telemetry.chunkX}, {telemetry.chunkZ}]
-              </div>
-            </div>
-          </div>
+        {/* Brújula realista + Botón Menú y Enlace Online */}
+        <div className="absolute top-4 right-4 z-10 flex items-start gap-2">
+          <RealisticCompassHud
+            yawRad={telemetry.yawRad}
+            playerX={telemetry.playerX}
+            playerZ={telemetry.playerZ}
+            chunkX={telemetry.chunkX}
+            chunkZ={telemetry.chunkZ}
+            objectiveLabel={telemetry.objectiveLabel}
+            objectiveBearingRad={telemetry.objectiveBearingRad}
+            objectiveDistM={telemetry.objectiveDistM}
+            remotePlayers={telemetry.remotePlayersList}
+          />
 
-          <button
-            type="button"
-            onClick={() => {
-              setSaveSlots(loadAllSaveSlots());
-              setIsPaused((p) => !p);
-            }}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#070c16]/92 hover:bg-[#131d31] text-slate-200 border border-white/15 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <Pause className="w-3.5 h-3.5 text-amber-300" />
-            <span>Menú</span>
-          </button>
+          <div className="flex flex-col gap-1.5 items-end">
+            <button
+              type="button"
+              onClick={() => {
+                setSaveSlots(loadAllSaveSlots());
+                setIsPaused((p) => !p);
+              }}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#070c16]/92 hover:bg-[#131d31] text-slate-200 border border-white/15 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Pause className="w-3.5 h-3.5 text-amber-300" />
+              <span>Menú</span>
+            </button>
+
+            {gameMode === 'online' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = roomCode.trim().toUpperCase() || 'SIERRA-01';
+                  const url = `${window.location.origin}${window.location.pathname}?mode=online&room=${encodeURIComponent(clean)}`;
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(url);
+                  }
+                  setCopiedRoomInvite(true);
+                  window.setTimeout(() => setCopiedRoomInvite(false), 2000);
+                  showToast(`Enlace de sala ${clean} copiado`);
+                }}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium bg-emerald-950/85 hover:bg-emerald-900/80 text-emerald-200 border border-emerald-400/35 rounded-lg transition-colors whitespace-nowrap"
+              >
+                {copiedRoomInvite ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedRoomInvite ? 'Copiado' : 'Invitar'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Chat Multijugador (Esquina Inferior Izquierda) */}

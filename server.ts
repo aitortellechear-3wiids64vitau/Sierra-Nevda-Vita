@@ -7,6 +7,8 @@ import { WebSocketServer, WebSocket } from 'ws';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const REQUIRED_TRUCK_PARTS = 5;
+
 interface PlayerStateMsg {
   id: string;
   name: string;
@@ -44,29 +46,42 @@ interface ChatMessageRecord {
 interface RoomState {
   roomCode: string;
   seed: number;
+  difficulty: 'hardcore' | 'relaxed';
   players: Map<string, PlayerStateMsg>;
   structures: Map<string, BuiltStructureRecord>;
   remodeledBuildings: Set<string>;
+  trucksInstalled: Map<string, number>;
   chatHistory: ChatMessageRecord[];
   sockets: Map<string, WebSocket>;
+  cleanupTimer: ReturnType<typeof setTimeout> | null;
 }
 
 const rooms = new Map<string, RoomState>();
 
-function getOrCreateRoom(roomCode: string, requestedSeed?: number): RoomState {
-  const cleanCode = roomCode.trim().toUpperCase().slice(0, 12) || 'SIERRA-01';
+function getOrCreateRoom(
+  roomCode: string,
+  requestedSeed?: number,
+  requestedDiff?: 'hardcore' | 'relaxed'
+): RoomState {
+  const cleanCode = roomCode.trim().toUpperCase().slice(0, 16) || 'SIERRA-01';
   let room = rooms.get(cleanCode);
   if (!room) {
     room = {
       roomCode: cleanCode,
       seed: requestedSeed ?? Math.floor(100000 + Math.random() * 899999),
+      difficulty: requestedDiff === 'relaxed' ? 'relaxed' : 'hardcore',
       players: new Map(),
       structures: new Map(),
       remodeledBuildings: new Set(),
+      trucksInstalled: new Map(),
       chatHistory: [],
       sockets: new Map(),
+      cleanupTimer: null,
     };
     rooms.set(cleanCode, room);
+  } else if (room.cleanupTimer) {
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = null;
   }
   return room;
 }
@@ -89,6 +104,28 @@ async function startServer() {
     res.json({ status: 'ok', activeRooms: rooms.size });
   });
 
+  app.get('/api/rooms', (_req, res) => {
+    const list = Array.from(rooms.values())
+      .filter((r) => r.players.size > 0)
+      .map((r) => {
+        let webCount = 0;
+        let vitaCount = 0;
+        for (const p of r.players.values()) {
+          if (p.platform === 'psvita') vitaCount++;
+          else webCount++;
+        }
+        return {
+          roomCode: r.roomCode,
+          seed: r.seed,
+          difficulty: r.difficulty,
+          playerCount: r.players.size,
+          webCount,
+          vitaCount,
+        };
+      });
+    res.json({ rooms: list });
+  });
+
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
@@ -101,10 +138,19 @@ async function startServer() {
         const msg = JSON.parse(data.toString());
 
         if (msg.type === 'room:join') {
-          clientId = String(msg.playerId || `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+          clientId = String(
+            msg.playerId || `p_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+          );
           const platform: 'web' | 'psvita' = msg.platform === 'psvita' ? 'psvita' : 'web';
-          const name = String(msg.name || (platform === 'psvita' ? 'Jugador Vita' : 'Explorador Web')).slice(0, 24);
-          joinedRoom = getOrCreateRoom(String(msg.roomCode || 'SIERRA-01'), Number(msg.seed) || undefined);
+          const name = String(
+            msg.name || (platform === 'psvita' ? 'Jugador Vita' : 'Explorador Web')
+          ).slice(0, 24);
+          const reqDiff = msg.difficulty === 'relaxed' ? 'relaxed' : 'hardcore';
+          joinedRoom = getOrCreateRoom(
+            String(msg.roomCode || 'SIERRA-01'),
+            Number(msg.seed) || undefined,
+            reqDiff
+          );
 
           const pState: PlayerStateMsg = {
             id: clientId,
@@ -134,25 +180,27 @@ async function startServer() {
           joinedRoom.chatHistory.push(joinNotice);
           if (joinedRoom.chatHistory.length > 40) joinedRoom.chatHistory.shift();
 
-          // Enviar estado completo autoritativo de sala al cliente recién conectado
+          const trucksObj: Record<string, number> = {};
+          for (const [tid, count] of joinedRoom.trucksInstalled.entries()) {
+            trucksObj[tid] = count;
+          }
+
           ws.send(
             JSON.stringify({
               type: 'room:init',
               roomCode: joinedRoom.roomCode,
               seed: joinedRoom.seed,
+              difficulty: joinedRoom.difficulty,
               selfId: clientId,
               players: Array.from(joinedRoom.players.values()),
               structures: Array.from(joinedRoom.structures.values()),
               remodeledBuildings: Array.from(joinedRoom.remodeledBuildings.values()),
+              trucksInstalled: trucksObj,
               chatHistory: joinedRoom.chatHistory,
             })
           );
 
-          broadcastRoom(
-            joinedRoom,
-            { type: 'player:joined', player: pState },
-            clientId
-          );
+          broadcastRoom(joinedRoom, { type: 'player:joined', player: pState }, clientId);
           broadcastRoom(joinedRoom, { type: 'chat:message', message: joinNotice }, clientId);
           return;
         }
@@ -170,14 +218,10 @@ async function startServer() {
           if (typeof msg.coldBar === 'number') cur.coldBar = msg.coldBar;
           if (typeof msg.timber === 'number') cur.timber = msg.timber;
           if (typeof msg.garmentsCount === 'number') cur.garmentsCount = msg.garmentsCount;
-          broadcastRoom(
-            joinedRoom,
-            { type: 'player:moved', player: cur },
-            clientId
-          );
+          broadcastRoom(joinedRoom, { type: 'player:moved', player: cur }, clientId);
         } else if (msg.type === 'structure:build') {
           const st: BuiltStructureRecord = {
-            id: String(msg.id || `st_${Date.now()}`),
+            id: String(msg.id || `st_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`),
             kind: msg.kind === 'campfire' ? 'campfire' : 'shelter',
             level: 1,
             x: Number(msg.x) || 0,
@@ -207,6 +251,23 @@ async function startServer() {
             joinedRoom.remodeledBuildings.add(bid);
             broadcastRoom(joinedRoom, { type: 'building:remodeled', buildingId: bid });
           }
+        } else if (msg.type === 'truck:install') {
+          const truckId = String(msg.truckId || '').slice(0, 32);
+          const count = Math.min(
+            REQUIRED_TRUCK_PARTS,
+            Math.max(0, Number(msg.partsInstalled) || 0)
+          );
+          if (truckId) {
+            const prev = joinedRoom.trucksInstalled.get(truckId) || 0;
+            if (count > prev) {
+              joinedRoom.trucksInstalled.set(truckId, count);
+              broadcastRoom(joinedRoom, {
+                type: 'truck:updated',
+                truckId,
+                partsInstalled: count,
+              });
+            }
+          }
         } else if (msg.type === 'chat:send') {
           const sender = joinedRoom.players.get(clientId);
           const cleanText = String(msg.text || '').trim().slice(0, 180);
@@ -214,7 +275,7 @@ async function startServer() {
           const chatMsg: ChatMessageRecord = {
             id: `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
             senderId: clientId,
-            senderName: sender.name,
+            senderName: sender.name || String(msg.author || 'Explorador').slice(0, 24),
             platform: sender.platform,
             text: cleanText,
             timestamp: Date.now(),
@@ -230,10 +291,11 @@ async function startServer() {
 
     ws.on('close', () => {
       if (joinedRoom && clientId) {
-        const leftPlayer = joinedRoom.players.get(clientId);
-        joinedRoom.players.delete(clientId);
-        joinedRoom.sockets.delete(clientId);
-        broadcastRoom(joinedRoom, { type: 'player:left', playerId: clientId });
+        const roomRef = joinedRoom;
+        const leftPlayer = roomRef.players.get(clientId);
+        roomRef.players.delete(clientId);
+        roomRef.sockets.delete(clientId);
+        broadcastRoom(roomRef, { type: 'player:left', playerId: clientId });
         if (leftPlayer) {
           const leaveNotice: ChatMessageRecord = {
             id: `sys_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -243,10 +305,17 @@ async function startServer() {
             text: `${leftPlayer.name} salió de la sala.`,
             timestamp: Date.now(),
           };
-          broadcastRoom(joinedRoom, { type: 'chat:message', message: leaveNotice });
+          roomRef.chatHistory.push(leaveNotice);
+          if (roomRef.chatHistory.length > 40) roomRef.chatHistory.shift();
+          broadcastRoom(roomRef, { type: 'chat:message', message: leaveNotice });
         }
-        if (joinedRoom.players.size === 0) {
-          rooms.delete(joinedRoom.roomCode);
+        if (roomRef.players.size === 0) {
+          if (roomRef.cleanupTimer) clearTimeout(roomRef.cleanupTimer);
+          roomRef.cleanupTimer = setTimeout(() => {
+            if (roomRef.players.size === 0) {
+              rooms.delete(roomRef.roomCode);
+            }
+          }, 20000);
         }
       }
     });
@@ -255,7 +324,10 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -267,7 +339,11 @@ async function startServer() {
     });
   }
 
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT =
+    process.env.NODE_ENV === 'production'
+      ? Number(process.env.PORT) || 3000
+      : Number(process.env.DEFAULT_APP_PORT) || 3000;
+
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Sierra Nocturna server listening on port ${PORT}`);
   });

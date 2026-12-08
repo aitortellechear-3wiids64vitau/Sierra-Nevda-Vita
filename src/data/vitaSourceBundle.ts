@@ -214,7 +214,7 @@ int main(void) {
         }
         if (net.connected) {
             vita_net_send_move(&net, pos, yaw, flash_on, survival.cold_bar, survival.timber_count, 0);
-            vita_net_poll(&net);
+            vita_net_poll(&net, dt);
         }
         vita_renderer_end_frame();
     }
@@ -358,7 +358,7 @@ bool survival_remodel_abandoned(SurvivalState *s, bool *already_remodeled) {
   {
     path: 'psvita/src/net/vita_net.c',
     language: 'c',
-    summary: 'Cliente WebSocket SceNet para Cross-Play PS Vita ↔ Web con barras individuales, chat, estructuras y remodelación.',
+    summary: 'Cliente WebSocket SceNet para Cross-Play PS Vita ↔ Web con sincronización de sala, 5 piezas de camioneta, chat, estructuras y remodelación.',
     content: `void vita_net_send_move(VitaNetClient *net, const float pos[3], float yaw, bool flashlight_on,
                         float cold_bar, uint16_t timber_count, uint8_t garments_count) {
     if (!net->connected) return;

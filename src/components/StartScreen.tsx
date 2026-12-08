@@ -1,15 +1,18 @@
-import React, { useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Award,
   Car,
+  Check,
   Clock,
   Compass,
+  Copy,
   Dices,
   Flame,
   Gamepad2,
   Globe,
   HardDrive,
   Play,
+  RefreshCw,
   Shirt,
   Snowflake,
   Trash2,
@@ -18,6 +21,15 @@ import {
 } from 'lucide-react';
 import type { GameDifficulty, GameMode, SaveGameData, SaveSlotId } from '../types/vita';
 import { ACHIEVEMENTS_CATALOG, SAVE_SLOTS } from '../utils/saveSystem';
+
+interface ActiveRoomEntry {
+  roomCode: string;
+  seed: number;
+  difficulty: GameDifficulty;
+  playerCount: number;
+  webCount: number;
+  vitaCount: number;
+}
 
 interface StartScreenProps {
   seed: number;
@@ -58,6 +70,44 @@ export const StartScreen: React.FC<StartScreenProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importTargetSlotRef = useRef<SaveSlotId>('slot1');
+  const [activeRooms, setActiveRooms] = useState<ActiveRoomEntry[]>([]);
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
+  const fetchActiveRooms = useCallback(async () => {
+    setRoomsLoading(true);
+    try {
+      const res = await fetch('/api/rooms');
+      if (!res.ok) return;
+      const data = (await res.json()) as { rooms?: ActiveRoomEntry[] };
+      if (Array.isArray(data.rooms)) {
+        setActiveRooms(data.rooms);
+      }
+    } catch {
+      // Sin conexión al servidor local todavía
+    } finally {
+      setRoomsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (gameMode !== 'online') return;
+    void fetchActiveRooms();
+    const timer = window.setInterval(() => {
+      void fetchActiveRooms();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [gameMode, fetchActiveRooms]);
+
+  const handleCopyInvite = () => {
+    const cleanRoom = roomCode.trim().toUpperCase() || 'SIERRA-01';
+    const url = `${window.location.origin}${window.location.pathname}?mode=online&room=${encodeURIComponent(cleanRoom)}`;
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(url);
+    }
+    setCopiedInvite(true);
+    window.setTimeout(() => setCopiedInvite(false), 2000);
+  };
 
   return (
     <div className="relative h-full w-full overflow-y-auto bg-[#04070e] text-slate-100 flex items-center justify-center p-6">
@@ -181,7 +231,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 <span className="text-[11px] font-mono text-sky-300/80">MECÁNICA &amp; RUTA</span>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Sin reloj, pero sin helicóptero: reúne 3 piezas por el valle para reparar una de las 5 camionetas oxidadas y conduce por el desfiladero esquivando obstáculos hasta que salga el sol.
+                Sin reloj, pero sin helicóptero: reúne 5 piezas por el valle para reparar una de las 5 camionetas oxidadas y conduce por el desfiladero esquivando obstáculos hasta que salga el sol.
               </p>
             </button>
           </div>
@@ -242,11 +292,11 @@ export const StartScreen: React.FC<StartScreenProps> = ({
             >
               <div className="flex items-center justify-between">
                 <Globe className="w-5 h-5 text-emerald-400" />
-                <span className="text-[11px] font-mono text-slate-400">CROSS-PLAY</span>
+                <span className="text-[11px] font-mono text-slate-400">WEB ↔ WEB / VITA</span>
               </div>
-              <div className="text-base font-semibold">Online PS Vita ↔ Web</div>
+              <div className="text-base font-semibold">Online Cross-Play</div>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Sala WebSocket con chat, barras por jugador, semilla y refugios sincronizados.
+                Multijugador Web ↔ Web y PS Vita ↔ Web con chat, piezas de camioneta, refugios y semilla compartida.
               </p>
             </button>
           </div>
@@ -254,40 +304,105 @@ export const StartScreen: React.FC<StartScreenProps> = ({
 
         {/* Configuración de sala Online */}
         {gameMode === 'online' && (
-          <section className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-lg bg-[#050911] border border-emerald-500/30">
-            <div className="space-y-1">
-              <label
-                htmlFor="room-code-input"
-                className="block text-xs font-medium text-slate-300"
-              >
-                Código de sala compartida
-              </label>
-              <input
-                id="room-code-input"
-                type="text"
-                maxLength={18}
-                value={roomCode}
-                onChange={(e) => onChangeRoomCode(e.target.value.toUpperCase())}
-                placeholder="SIERRA-01"
-                className="w-full px-3 py-2 text-sm font-mono bg-[#0b1220] border border-white/15 rounded-lg text-white focus:outline-none focus:border-emerald-400"
-              />
+          <section className="space-y-4 p-4 rounded-lg bg-[#050911] border border-emerald-500/30">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <label
+                  htmlFor="room-code-input"
+                  className="block text-xs font-medium text-slate-300"
+                >
+                  Código de sala compartida (Web ↔ Web o PS Vita ↔ Web)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="room-code-input"
+                    type="text"
+                    maxLength={18}
+                    value={roomCode}
+                    onChange={(e) => onChangeRoomCode(e.target.value.toUpperCase())}
+                    placeholder="SIERRA-01"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#0b1220] border border-white/15 rounded-lg text-white focus:outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyInvite}
+                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedInvite ? 'Copiado' : 'Copiar enlace'}</span>
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="player-name-input"
+                  className="block text-xs font-medium text-slate-300"
+                >
+                  Nombre de explorador
+                </label>
+                <input
+                  id="player-name-input"
+                  type="text"
+                  maxLength={20}
+                  value={playerName}
+                  onChange={(e) => onChangePlayerName(e.target.value)}
+                  placeholder="Explorador"
+                  className="w-full px-3 py-2 text-sm bg-[#0b1220] border border-white/15 rounded-lg text-white focus:outline-none focus:border-emerald-400"
+                />
+              </div>
             </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="player-name-input"
-                className="block text-xs font-medium text-slate-300"
-              >
-                Nombre de explorador
-              </label>
-              <input
-                id="player-name-input"
-                type="text"
-                maxLength={20}
-                value={playerName}
-                onChange={(e) => onChangePlayerName(e.target.value)}
-                placeholder="Explorador"
-                className="w-full px-3 py-2 text-sm bg-[#0b1220] border border-white/15 rounded-lg text-white focus:outline-none focus:border-emerald-400"
-              />
+
+            <div className="space-y-2 border-t border-white/10 pt-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-300">
+                  Salas activas en tiempo real (haz clic para unirte con misma semilla y modo)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void fetchActiveRooms()}
+                  className="flex items-center gap-1 text-slate-300 hover:text-white transition-colors"
+                >
+                  <RefreshCw className={`w-3 h-3 ${roomsLoading ? 'animate-spin' : ''}`} />
+                  <span>Actualizar</span>
+                </button>
+              </div>
+              {activeRooms.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {activeRooms.map((r) => (
+                    <button
+                      key={r.roomCode}
+                      type="button"
+                      onClick={() => {
+                        onChangeRoomCode(r.roomCode);
+                        onChangeSeed(r.seed);
+                        onChangeDifficulty(r.difficulty);
+                      }}
+                      className={`flex items-center justify-between px-3 py-2 rounded-lg border text-left text-xs transition-colors ${
+                        roomCode.trim().toUpperCase() === r.roomCode
+                          ? 'bg-emerald-950/50 border-emerald-400 text-white'
+                          : 'bg-[#090f1c] border-white/10 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-mono font-semibold text-emerald-300">{r.roomCode}</div>
+                        <div className="text-[11px] text-slate-400">
+                          #{r.seed} · {r.difficulty.toUpperCase()}
+                        </div>
+                      </div>
+                      <div className="text-right font-mono text-[11px] tabular-nums text-slate-300">
+                        <div>{r.playerCount} jug.</div>
+                        <div className="text-slate-400">
+                          Web {r.webCount} · Vita {r.vitaCount}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  No hay otras salas activas aún. Inicia tu expedición para crear la sala y comparte el código o enlace con otro navegador o tu PS Vita.
+                </p>
+              )}
             </div>
           </section>
         )}

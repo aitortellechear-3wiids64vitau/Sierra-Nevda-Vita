@@ -7,7 +7,7 @@
 
 #define MAX_GENERATED_SETTLEMENTS 6
 #define MAX_TRUCKS                5
-#define MAX_TRUCK_PART_PICKUPS    6
+#define MAX_TRUCK_PART_PICKUPS    8
 #define MAX_TIMBER_PILES          14
 
 typedef enum {
@@ -29,7 +29,7 @@ typedef struct {
 typedef struct {
     float pos[3];
     float rot_y;
-    uint8_t parts_installed; /* 0..3 piezas */
+    uint8_t parts_installed; /* 0..5 piezas */
     bool repaired;
 } RustedTruck;
 

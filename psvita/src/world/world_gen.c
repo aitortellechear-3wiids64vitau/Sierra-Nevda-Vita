@@ -101,7 +101,7 @@ void world_gen_init(ProceduralWorldSeed *ws, uint32_t seed) {
     ws->helicopter_pos[2] = ws->zones[5].z + 6.0f;
     ws->helicopter_pos[1] = world_gen_sample_height(ws, ws->helicopter_pos[0], ws->helicopter_pos[2]);
 
-    /* 6 cajas con piezas de camioneta repartidas cerca de zonas y senderos */
+    /* 8 cajas con piezas de camioneta repartidas cerca de zonas y senderos */
     for (int p = 0; p < MAX_TRUCK_PART_PICKUPS; ++p) {
         float ang = ((float)p / (float)MAX_TRUCK_PART_PICKUPS) * 6.28318f + 0.15f;
         float r = (p == 0) ? 14.0f : (22.0f + world_gen_rand_float(&rng) * 58.0f);

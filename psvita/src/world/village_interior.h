@@ -6,6 +6,7 @@
 #include "../gfx/vita_renderer.h"
 #include "../game/survival_build.h"
 #include "../game/clue_system.h"
+#include "../net/vita_net.h"
 #include "world_gen.h"
 
 #define MAX_POINT_LIGHTS_ACTIVE 8
@@ -96,6 +97,7 @@ void village_gather_scene_lights(const VillageManager *vm, const SurvivalState *
 
 void village_render_scene(const VillageManager *vm, const SurvivalState *surv,
                           const ProceduralWorldSeed *ws, const ClueJournal *journal,
+                          const VitaNetClient *net,
                           const float cam_pos[3], float time_sec);
 
 #endif

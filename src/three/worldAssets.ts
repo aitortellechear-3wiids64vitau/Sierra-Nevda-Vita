@@ -1532,7 +1532,7 @@ export function buildMountainWorld(
     };
   }
 
-  // Modo RELAXED: 6 piezas mecánicas por el valle + Desfiladero de salida con obstáculos para esquivar en camioneta
+  // Modo RELAXED: 8 piezas mecánicas por el valle (hacen falta 5) + Desfiladero de salida
   const rng = createRng(seed ^ 0x77112233);
   const truckParts: TruckPartItem[] = [];
   let passStartPos: THREE.Vector3 | undefined;
@@ -1546,6 +1546,8 @@ export function buildMountainWorld(
       { id: 'part-4', name: 'Filtro de combustible', label: overlookLm.name, x: overlookLm.x + 2.2, z: overlookLm.z - 1.5 },
       { id: 'part-5', name: 'Motor de arranque', label: refugeSouthLm.name, x: refugeSouthLm.x - 1.4, z: refugeSouthLm.z + 1.6 },
       { id: 'part-6', name: 'Radiador reparado', label: refugeNorthLm.name, x: refugeNorthLm.x + 1.2, z: refugeNorthLm.z - 1.3 },
+      { id: 'part-7', name: 'Bomba de inyección', label: storeLm.name, x: storeLm.x - 5.2, z: storeLm.z + 4.4 },
+      { id: 'part-8', name: 'Cableado de encendido', label: hamletLm.name, x: hamletLm.x + 4.8, z: hamletLm.z - 2.6 },
     ];
     partDefs.forEach((p) => {
       truckParts.push({
@@ -1655,7 +1657,7 @@ export function buildMountainWorld(
       hiddenBackNote:
         difficulty === 'hardcore'
           ? `Reverso: "Helicóptero de evacuación en (${Math.round(towerLm.x)}, ${Math.round(towerLm.z)}) antes de que cierre la ventisca".`
-          : `Reverso: "Repara una camioneta oxidada con 3 piezas y sal por el desfiladero en (${Math.round(towerLm.x)}, ${Math.round(towerLm.z)})".`,
+          : `Reverso: "Repara una camioneta oxidada con 5 piezas y sal por el desfiladero en (${Math.round(towerLm.x)}, ${Math.round(towerLm.z)})".`,
       beaconStage: 2,
       collected: false,
       secretRevealed: false,

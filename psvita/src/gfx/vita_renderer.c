@@ -23,8 +23,8 @@ static VitaMesh g_unit_cyl  = {0};
 static GLuint   g_ui_vbos[3] = {0, 0, 0};
 static uint32_t g_frame_idx = 0;
 
-#define MAX_UI_VERTS 4096
-#define MAX_UI_CMDS  256
+#define MAX_UI_VERTS 8192
+#define MAX_UI_CMDS  512
 
 typedef struct {
     float x, y, z, u, v;
@@ -761,7 +761,20 @@ void vita_ui_end(void) {
 
 static void push_ui_cmd(GLuint tex_id, uint16_t start, uint16_t count,
                         float r, float g, float b, float a) {
-    if (!tex_id || count == 0 || g_ui_cmd_count >= MAX_UI_CMDS) return;
+    if (!tex_id || count == 0) return;
+    if (g_ui_cmd_count > 0) {
+        VitaUiCmd *prev = &g_ui_cmds[g_ui_cmd_count - 1];
+        if (prev->tex_id == tex_id &&
+            prev->start + prev->count == start &&
+            fabsf(prev->r - r) < 0.002f &&
+            fabsf(prev->g - g) < 0.002f &&
+            fabsf(prev->b - b) < 0.002f &&
+            fabsf(prev->a - a) < 0.002f) {
+            prev->count = (uint16_t)(prev->count + count);
+            return;
+        }
+    }
+    if (g_ui_cmd_count >= MAX_UI_CMDS) return;
     g_ui_cmds[g_ui_cmd_count++] = (VitaUiCmd){
         .tex_id = tex_id, .r = r, .g = g, .b = b, .a = a,
         .start = start, .count = count
@@ -786,6 +799,72 @@ void vita_ui_rect_outline(float x, float y, float w, float h, float t,
     vita_ui_rect(x, y + h - t, w, t, r, g, b, a);
     vita_ui_rect(x, y, t, h, r, g, b, a);
     vita_ui_rect(x + w - t, y, t, h, r, g, b, a);
+}
+
+void vita_ui_tri(float x0, float y0, float x1, float y1, float x2, float y2,
+                 float r, float g, float b, float a) {
+    if (!g_tex_white.gl_id || (g_ui_vert_count + 3) > MAX_UI_VERTS) return;
+    uint16_t start = (uint16_t)g_ui_vert_count;
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x0, y0, 0.0f, 0.5f, 0.5f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x1, y1, 0.0f, 0.5f, 0.5f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x2, y2, 0.0f, 0.5f, 0.5f };
+    push_ui_cmd(g_tex_white.gl_id, start, 3, r, g, b, a);
+}
+
+void vita_ui_line(float x0, float y0, float x1, float y1, float thickness,
+                  float r, float g, float b, float a) {
+    if (!g_tex_white.gl_id || (g_ui_vert_count + 6) > MAX_UI_VERTS) return;
+    float dx = x1 - x0;
+    float dy = y1 - y0;
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len < 0.001f) return;
+    float nx = (-dy / len) * (thickness * 0.5f);
+    float ny = ( dx / len) * (thickness * 0.5f);
+    uint16_t start = (uint16_t)g_ui_vert_count;
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x0 + nx, y0 + ny, 0.0f, 0.5f, 0.5f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x1 + nx, y1 + ny, 0.0f, 0.5f, 0.5f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x1 - nx, y1 - ny, 0.0f, 0.5f, 0.5f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x0 + nx, y0 + ny, 0.0f, 0.5f, 0.5f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x1 - nx, y1 - ny, 0.0f, 0.5f, 0.5f };
+    g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ x0 - nx, y0 - ny, 0.0f, 0.5f, 0.5f };
+    push_ui_cmd(g_tex_white.gl_id, start, 6, r, g, b, a);
+}
+
+void vita_ui_circle_filled(float cx, float cy, float radius, int segs,
+                           float r, float g, float b, float a) {
+    if (!g_tex_white.gl_id || segs < 6) return;
+    if (g_ui_vert_count + segs * 3 > MAX_UI_VERTS) return;
+    uint16_t start = (uint16_t)g_ui_vert_count;
+    for (int i = 0; i < segs; ++i) {
+        float a0 = ((float)i / (float)segs) * 6.283185f;
+        float a1 = ((float)(i + 1) / (float)segs) * 6.283185f;
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx, cy, 0.0f, 0.5f, 0.5f };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + cosf(a0) * radius, cy + sinf(a0) * radius, 0.0f, 0.5f, 0.5f };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + cosf(a1) * radius, cy + sinf(a1) * radius, 0.0f, 0.5f, 0.5f };
+    }
+    push_ui_cmd(g_tex_white.gl_id, start, (uint16_t)(segs * 3), r, g, b, a);
+}
+
+void vita_ui_circle_outline(float cx, float cy, float radius, float thickness, int segs,
+                            float r, float g, float b, float a) {
+    if (!g_tex_white.gl_id || segs < 6) return;
+    float ri = fmaxf(0.5f, radius - thickness * 0.5f);
+    float ro = radius + thickness * 0.5f;
+    if (g_ui_vert_count + segs * 6 > MAX_UI_VERTS) return;
+    uint16_t start = (uint16_t)g_ui_vert_count;
+    for (int i = 0; i < segs; ++i) {
+        float a0 = ((float)i / (float)segs) * 6.283185f;
+        float a1 = ((float)(i + 1) / (float)segs) * 6.283185f;
+        float c0 = cosf(a0), s0 = sinf(a0);
+        float c1 = cosf(a1), s1 = sinf(a1);
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + c0 * ri, cy + s0 * ri, 0.0f, 0.5f, 0.5f };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + c0 * ro, cy + s0 * ro, 0.0f, 0.5f, 0.5f };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + c1 * ro, cy + s1 * ro, 0.0f, 0.5f, 0.5f };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + c0 * ri, cy + s0 * ri, 0.0f, 0.5f, 0.5f };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + c1 * ro, cy + s1 * ro, 0.0f, 0.5f, 0.5f };
+        g_ui_verts[g_ui_vert_count++] = (VitaUiVert){ cx + c1 * ri, cy + s1 * ri, 0.0f, 0.5f, 0.5f };
+    }
+    push_ui_cmd(g_tex_white.gl_id, start, (uint16_t)(segs * 6), r, g, b, a);
 }
 
 void vita_ui_text(float x, float y, float scale, float r, float g, float b, float a,

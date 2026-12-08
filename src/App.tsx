@@ -29,14 +29,29 @@ function generateRandomSeed(): number {
   return Math.floor(100000 + Math.random() * 8999999);
 }
 
+function readInitialUrlRoom(): { mode: GameMode; room: string } {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room')?.trim().toUpperCase();
+    const modeParam = params.get('mode');
+    return {
+      mode: modeParam === 'online' || Boolean(roomParam) ? 'online' : 'single',
+      room: roomParam && roomParam.length > 0 ? roomParam.slice(0, 18) : 'SIERRA-01',
+    };
+  } catch {
+    return { mode: 'single', room: 'SIERRA-01' };
+  }
+}
+
 export default function App() {
+  const initialRoomConfig = useMemo(() => readInitialUrlRoom(), []);
   const [activeTab, setActiveTab] = useState<AppTab>('viewport');
   const [inGame, setInGame] = useState(false);
   const [sessionRevision, setSessionRevision] = useState(1);
   const [seed, setSeed] = useState<number>(() => generateRandomSeed());
-  const [gameMode, setGameMode] = useState<GameMode>('single');
+  const [gameMode, setGameMode] = useState<GameMode>(initialRoomConfig.mode);
   const [difficulty, setDifficulty] = useState<GameDifficulty>('hardcore');
-  const [roomCode, setRoomCode] = useState('SIERRA-01');
+  const [roomCode, setRoomCode] = useState(initialRoomConfig.room);
   const [playerName, setPlayerName] = useState('Explorador Web');
 
   const [saveSlots, setSaveSlots] = useState<Record<SaveSlotId, SaveGameData | null>>(() =>
@@ -134,6 +149,10 @@ export default function App() {
 
   const handleSeedSyncedFromServer = useCallback((serverSeed: number) => {
     setSeed((prev) => (prev === serverSeed ? prev : serverSeed));
+  }, []);
+
+  const handleDifficultySyncedFromServer = useCallback((serverDifficulty: GameDifficulty) => {
+    setDifficulty((prev) => (prev === serverDifficulty ? prev : serverDifficulty));
   }, []);
 
   const handleRandomizeSeed = useCallback(() => {
@@ -290,6 +309,7 @@ export default function App() {
               onSaveToSlot={handleSaveToSlot}
               onLoadFromSlot={handleLoadSaveSlot}
               onSeedSyncedFromServer={handleSeedSyncedFromServer}
+              onDifficultySyncedFromServer={handleDifficultySyncedFromServer}
               onExitToMenu={() => {
                 setSaveSlots(loadAllSaveSlots());
                 setInGame(false);

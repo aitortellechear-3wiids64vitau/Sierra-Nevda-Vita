@@ -141,7 +141,7 @@ static void set_toast(char *toast_buf, size_t buf_sz, float *toast_timer, const 
 
 static void draw_hud_and_prompts(const PlayerState *player, const SurvivalState *survival,
                                  const ClueJournal *journal, const VillageManager *villages,
-                                 const ProceduralWorldSeed *proc_world,
+                                 const ProceduralWorldSeed *proc_world, const VitaNetClient *net,
                                  const char *prompt_text, const char *toast_text, float toast_timer,
                                  uint32_t ach_mask, int active_slot, bool flashlight_on) {
     vita_ui_begin();
@@ -174,7 +174,7 @@ static void draw_hud_and_prompts(const PlayerState *player, const SurvivalState 
                      "HELICOPTERO A %d M  SLOT:%d", (int)dist_h, active_slot);
     } else {
         vita_ui_text(30.0f, 64.0f, 1.3f, 0.45f, 0.95f, 0.65f, 1.0f,
-                     "RELAJADO  PIEZAS EN MOCHILA: %u/3", (unsigned)survival->truck_parts_held);
+                     "RELAJADO  PIEZAS EN MOCHILA: %u/5", (unsigned)survival->truck_parts_held);
         vita_ui_text(30.0f, 84.0f, 1.25f, 0.75f, 0.88f, 1.0f, 0.95f,
                      "REPARA 1 DE 5 CAMIONETAS  SLOT:%d", active_slot);
     }
@@ -195,10 +195,10 @@ static void draw_hud_and_prompts(const PlayerState *player, const SurvivalState 
     vita_ui_text(658.0f, 84.0f, 1.15f, 0.68f, 0.75f, 0.86f, 0.9f,
                  "[SELECT] DIARIO/MAPA  [START] PAUSA");
 
-    /* Brújula superior central hacia objetivo */
+    /* Brújula circular realista con rosa giratoria, aguja imantada, cardinales y objetivo */
     float target_x = proc_world->helicopter_pos[0];
     float target_z = proc_world->helicopter_pos[2];
-    const char *target_label = "HELICOPTERO";
+    const char *target_label = "HELI";
     if (survival->difficulty == MODE_RELAXED) {
         float best_d2 = 1e9f;
         for (int t = 0; t < MAX_TRUCKS; ++t) {
@@ -214,17 +214,118 @@ static void draw_hud_and_prompts(const PlayerState *player, const SurvivalState 
         target_label = "CAMIONETA";
     }
     float ang_to_obj = atan2f(target_x - player->pos[0], -(target_z - player->pos[2]));
-    float rel = ang_to_obj - player->yaw;
-    while (rel >  3.14159f) rel -= 6.28318f;
-    while (rel < -3.14159f) rel += 6.28318f;
+    float rel_obj = ang_to_obj - player->yaw;
     float obj_dist = sqrtf((target_x - player->pos[0])*(target_x - player->pos[0]) +
                            (target_z - player->pos[2])*(target_z - player->pos[2]));
-    vita_ui_rect(352.0f, 16.0f, 256.0f, 40.0f, 0.03f, 0.05f, 0.10f, 0.75f);
-    vita_ui_text(364.0f, 22.0f, 1.2f, 0.88f, 0.94f, 1.0f, 1.0f,
-                 "RUMBO %s (%dM)", target_label, (int)obj_dist);
-    float marker_x = 480.0f + fmaxf(-105.0f, fminf(105.0f, rel * 65.0f));
-    vita_ui_rect(370.0f, 43.0f, 220.0f, 4.0f, 0.25f, 0.35f, 0.50f, 0.85f);
-    vita_ui_rect(marker_x - 4.0f, 39.0f, 8.0f, 12.0f, 1.0f, 0.75f, 0.22f, 1.0f);
+
+    const float comp_cx = 480.0f;
+    const float comp_cy = 58.0f;
+    const float comp_r  = 39.0f;
+
+    /* Bisel metálico y esfera interior oscura */
+    vita_ui_circle_filled(comp_cx, comp_cy, comp_r + 3.0f, 32, 0.22f, 0.19f, 0.13f, 0.94f);
+    vita_ui_circle_outline(comp_cx, comp_cy, comp_r + 3.0f, 1.8f, 32, 0.72f, 0.58f, 0.34f, 0.95f);
+    vita_ui_circle_filled(comp_cx, comp_cy, comp_r - 1.5f, 32, 0.03f, 0.05f, 0.10f, 0.96f);
+    vita_ui_circle_outline(comp_cx, comp_cy, comp_r - 1.5f, 1.0f, 32, 0.28f, 0.40f, 0.56f, 0.75f);
+
+    /* Marcas de grados rotando según orientación */
+    for (int t = 0; t < 24; ++t) {
+        float ang = (float)t * (6.2831853f / 24.0f) - player->yaw;
+        float r0 = (t % 6 == 0) ? (comp_r - 9.0f) : ((t % 2 == 0) ? (comp_r - 6.5f) : (comp_r - 4.5f));
+        float r1 = comp_r - 2.0f;
+        float s = sinf(ang), c = cosf(ang);
+        float bright = (t == 0) ? 0.95f : ((t % 6 == 0) ? 0.78f : 0.42f);
+        vita_ui_line(comp_cx + s * r0, comp_cy - c * r0,
+                     comp_cx + s * r1, comp_cy - c * r1,
+                     (t % 6 == 0) ? 1.5f : 1.0f,
+                     (t == 0) ? 0.95f : bright,
+                     (t == 0) ? 0.30f : bright,
+                     (t == 0) ? 0.25f : (bright + 0.12f), 0.92f);
+    }
+
+    /* Puntos cardinales giratorios N / E / S / O */
+    const char *cards[4] = { "N", "E", "S", "O" };
+    const float card_angles[4] = { 0.0f, 1.5707963f, 3.1415926f, -1.5707963f };
+    for (int k = 0; k < 4; ++k) {
+        float ca = card_angles[k] - player->yaw;
+        float lx = comp_cx + sinf(ca) * (comp_r - 14.0f) - 4.0f;
+        float ly = comp_cy - cosf(ca) * (comp_r - 14.0f) - 4.5f;
+        if (k == 0) {
+            vita_ui_text(lx, ly, 1.15f, 1.0f, 0.36f, 0.30f, 1.0f, "%s", cards[k]);
+        } else {
+            vita_ui_text(lx, ly, 1.0f, 0.80f, 0.88f, 0.98f, 0.92f, "%s", cards[k]);
+        }
+    }
+
+    /* Compañeros online en la esfera */
+    if (net && net->connected) {
+        for (int i = 0; i < MAX_REMOTE_PLAYERS; ++i) {
+            if (!net->remotes[i].active) continue;
+            float r_ang = atan2f(net->remotes[i].pos[0] - player->pos[0],
+                                 -(net->remotes[i].pos[2] - player->pos[2])) - player->yaw;
+            float px = comp_cx + sinf(r_ang) * (comp_r - 11.0f);
+            float py = comp_cy - cosf(r_ang) * (comp_r - 11.0f);
+            if (net->remotes[i].is_vita) {
+                vita_ui_circle_filled(px, py, 2.8f, 8, 0.35f, 0.78f, 1.0f, 1.0f);
+            } else {
+                vita_ui_circle_filled(px, py, 2.8f, 8, 0.35f, 0.95f, 0.65f, 1.0f);
+            }
+        }
+    }
+
+    /* Aguja imantada dual: punta roja hacia el Norte real + cola plateada al Sur */
+    float needle_a = -player->yaw;
+    float ns = sinf(needle_a), nc = cosf(needle_a);
+    float ps = cosf(needle_a), pc = sinf(needle_a); /* perpendicular (+90 deg) */
+    vita_ui_tri(comp_cx + ns * 21.0f, comp_cy - nc * 21.0f,
+                comp_cx + ps * 4.2f,  comp_cy + pc * 4.2f,
+                comp_cx - ps * 4.2f,  comp_cy - pc * 4.2f,
+                0.94f, 0.24f, 0.22f, 0.98f);
+    vita_ui_tri(comp_cx - ns * 19.0f, comp_cy + nc * 19.0f,
+                comp_cx - ps * 3.8f,  comp_cy - pc * 3.8f,
+                comp_cx + ps * 3.8f,  comp_cy + pc * 3.8f,
+                0.74f, 0.80f, 0.90f, 0.94f);
+    vita_ui_circle_filled(comp_cx, comp_cy, 3.4f, 12, 0.88f, 0.72f, 0.36f, 1.0f);
+
+    /* Triángulo ámbar del objetivo (helicóptero / camioneta) en el aro exterior */
+    float os = sinf(rel_obj), oc = cosf(rel_obj);
+    float ops = cosf(rel_obj), opc = sinf(rel_obj);
+    vita_ui_tri(comp_cx + os * (comp_r - 4.0f), comp_cy - oc * (comp_r - 4.0f),
+                comp_cx + os * (comp_r + 5.0f) + ops * 4.5f, comp_cy - oc * (comp_r + 5.0f) + opc * 4.5f,
+                comp_cx + os * (comp_r + 5.0f) - ops * 4.5f, comp_cy - oc * (comp_r + 5.0f) - opc * 4.5f,
+                1.0f, 0.74f, 0.18f, 1.0f);
+
+    /* Línea fija superior (marca de fe / lubber line) */
+    vita_ui_tri(comp_cx, comp_cy - comp_r + 1.0f,
+                comp_cx - 4.0f, comp_cy - comp_r - 6.0f,
+                comp_cx + 4.0f, comp_cy - comp_r - 6.0f,
+                0.96f, 0.98f, 1.0f, 0.95f);
+
+    /* Lectura digital bajo la brújula */
+    float deg_f = fmodf(player->yaw * 57.29578f, 360.0f);
+    if (deg_f < 0.0f) deg_f += 360.0f;
+    int heading_deg = ((int)(deg_f + 0.5f)) % 360;
+    const char *dirs[8] = { "N", "NE", "E", "SE", "S", "SO", "O", "NO" };
+    const char *dir_lbl = dirs[((heading_deg + 22) / 45) % 8];
+
+    vita_ui_rect(384.0f, 102.0f, 192.0f, 18.0f, 0.03f, 0.05f, 0.10f, 0.84f);
+    vita_ui_text(392.0f, 106.0f, 1.15f, 0.92f, 0.96f, 1.0f, 1.0f,
+                 "%03d %s · %s %dM", heading_deg, dir_lbl, target_label, (int)obj_dist);
+
+    if (net && net->connected) {
+        int r_count = 0;
+        for (int i = 0; i < MAX_REMOTE_PLAYERS; ++i) {
+            if (net->remotes[i].active) r_count++;
+        }
+        vita_ui_rect(18.0f, 114.0f, 224.0f, 20.0f, 0.03f, 0.09f, 0.14f, 0.82f);
+        vita_ui_text(26.0f, 119.0f, 1.1f, 0.42f, 0.95f, 0.72f, 1.0f,
+                     "ONLINE %s (%d)", net->room_code, r_count + 1);
+        if (net->chat_timer > 0.0f && net->last_chat_text[0]) {
+            vita_ui_rect(180.0f, 402.0f, 600.0f, 26.0f, 0.03f, 0.07f, 0.13f, 0.86f);
+            vita_ui_text(192.0f, 409.0f, 1.15f, 0.65f, 0.90f, 1.0f, 1.0f,
+                         "[%s] %s", net->last_chat_author, net->last_chat_text);
+        }
+    }
 
     /* Retícula central discreta */
     vita_ui_rect(478.0f, 270.0f, 4.0f, 4.0f, 1.0f, 1.0f, 1.0f, 0.65f);
@@ -237,9 +338,9 @@ static void draw_hud_and_prompts(const PlayerState *player, const SurvivalState 
     }
 
     if (toast_timer > 0.0f && toast_text && toast_text[0]) {
-        vita_ui_rect(180.0f, 124.0f, 600.0f, 32.0f, 0.08f, 0.16f, 0.28f, 0.90f);
-        vita_ui_rect_outline(180.0f, 124.0f, 600.0f, 32.0f, 1.5f, 0.45f, 0.85f, 1.0f, 0.95f);
-        vita_ui_text(196.0f, 134.0f, 1.3f, 0.95f, 0.98f, 1.0f, 1.0f, "%s", toast_text);
+        vita_ui_rect(180.0f, 126.0f, 600.0f, 32.0f, 0.08f, 0.16f, 0.28f, 0.90f);
+        vita_ui_rect_outline(180.0f, 126.0f, 600.0f, 32.0f, 1.5f, 0.45f, 0.85f, 1.0f, 0.95f);
+        vita_ui_text(196.0f, 136.0f, 1.3f, 0.95f, 0.98f, 1.0f, 1.0f, "%s", toast_text);
     }
 
     /* Barra inferior de controles PS Vita */
@@ -332,8 +433,16 @@ int main(void) {
     bool slot_valid[SAVE_UX0_MAX_SLOTS];
     refresh_slot_summaries(slot_cache, slot_valid);
 
+    char net_host[64];
+    uint16_t net_port = 3000;
+    char net_room[18];
+    vita_net_load_config(net_host, sizeof(net_host), &net_port, net_room, sizeof(net_room));
+    GameDifficultyMode online_diff = MODE_HARDCORE;
+    uint32_t applied_net_seed = 0u;
+    float net_sync_accum = 0.0f;
+
     GameScreenState screen = SCREEN_TITLE;
-    int title_cursor = 0; /* 0: Hardcore, 1: Relajado, 2..4: Cargar Slot 1..3 */
+    int title_cursor = 0; /* 0: Hardcore, 1: Relajado, 2: Online Cross-Play, 3..5: Cargar Slot 1..3 */
     int pause_cursor = 0; /* 0: Reanudar, 1: Guardar ux0:data, 2: Volver al titulo */
     int active_save_slot = 1;
     uint32_t remodeled_mask = 0u;
@@ -377,13 +486,17 @@ int main(void) {
             world_streamer_update(world, player.pos[0], player.pos[2], dt);
 
             if (input.btn_dpad_up) {
-                title_cursor = (title_cursor + 4) % 5;
+                title_cursor = (title_cursor + 5) % 6;
             }
             if (input.btn_dpad_down) {
-                title_cursor = (title_cursor + 1) % 5;
+                title_cursor = (title_cursor + 1) % 6;
+            }
+            if (title_cursor == 2 && (input.btn_dpad_left || input.btn_dpad_right)) {
+                online_diff = (online_diff == MODE_HARDCORE) ? MODE_RELAXED : MODE_HARDCORE;
             }
             if (input.btn_interact) {
                 if (title_cursor == 0 || title_cursor == 1) {
+                    vita_net_disconnect(net);
                     seed = (uint32_t)(sceKernelGetProcessTimeWide() & 0xFFFFFFFFu) ^ 0xA531u;
                     remodeled_mask = 0u;
                     achievements_mask = 0u;
@@ -394,9 +507,29 @@ int main(void) {
                     screen = SCREEN_PLAYING;
                     set_toast(toast_text, sizeof(toast_text), &toast_timer,
                               (title_cursor == 0) ? "MODO HARDCORE: 15:00 PARA LLEGAR AL HELICOPTERO!"
-                                                  : "MODO RELAJADO: ENCUENTRA 3 PIEZAS Y REPARA 1 CAMIONETA");
+                                                  : "MODO RELAJADO: ENCUENTRA 5 PIEZAS Y REPARA 1 CAMIONETA");
+                } else if (title_cursor == 2) {
+                    vita_net_load_config(net_host, sizeof(net_host), &net_port, net_room, sizeof(net_room));
+                    seed = (uint32_t)(sceKernelGetProcessTimeWide() & 0xFFFFFFFFu) ^ 0xC419u;
+                    remodeled_mask = 0u;
+                    achievements_mask = 0u;
+                    playtime_sec = 0u;
+                    dipped_below_15 = false;
+                    applied_net_seed = seed;
+                    net_sync_accum = 0.0f;
+                    setup_world_from_seed(seed, online_diff, proc_world, world, villages, journal, survival, &player, &flashlight);
+                    if (vita_net_connect(net, net_host, net_port, net_room, seed,
+                                         online_diff == MODE_RELAXED ? "relaxed" : "hardcore")) {
+                        screen = SCREEN_PLAYING;
+                        set_toast(toast_text, sizeof(toast_text), &toast_timer,
+                                  "CONECTANDO CROSS-PLAY CON WEB Y PS VITA...");
+                    } else {
+                        set_toast(toast_text, sizeof(toast_text), &toast_timer,
+                                  "ERROR RED: REVISA UX0:DATA/SIERRANOCTURNA/ONLINE.CFG");
+                    }
                 } else {
-                    int s_idx = title_cursor - 1; /* 1..3 */
+                    vita_net_disconnect(net);
+                    int s_idx = title_cursor - 2; /* 1..3 */
                     uint32_t loaded_seed = seed;
                     if (save_ux0_load_into_game(s_idx, &loaded_seed, player.pos, &player.yaw, &player.pitch,
                                                 &flashlight.enabled, survival, journal,
@@ -410,7 +543,7 @@ int main(void) {
                         village_manager_apply_remodel_mask(villages, remodeled_mask);
                         for (int t = 0; t < MAX_TRUCKS; ++t) {
                             proc_world->trucks[t].parts_installed = survival->truck_parts_installed[t];
-                            proc_world->trucks[t].repaired = (proc_world->trucks[t].parts_installed >= 3);
+                            proc_world->trucks[t].repaired = (proc_world->trucks[t].parts_installed >= 5);
                         }
                         screen = SCREEN_PLAYING;
                         set_toast(toast_text, sizeof(toast_text), &toast_timer, "PARTIDA CARGADA DESDE UX0:DATA");
@@ -424,6 +557,29 @@ int main(void) {
             if (play_accum >= 1.0f) {
                 playtime_sec += 1u;
                 play_accum -= 1.0f;
+            }
+
+            if (net->connected) {
+                vita_net_poll(net, dt);
+                if (net->seed_synced) {
+                    net->seed_synced = false;
+                    GameDifficultyMode srv_diff = (strcmp(net->difficulty, "relaxed") == 0) ? MODE_RELAXED : MODE_HARDCORE;
+                    if (net->world_seed > 0u && (net->world_seed != applied_net_seed || survival->difficulty != srv_diff)) {
+                        seed = net->world_seed;
+                        applied_net_seed = seed;
+                        setup_world_from_seed(seed, srv_diff, proc_world, world, villages, journal, survival, &player, &flashlight);
+                    }
+                    save_ux0_unlock_achievement(&achievements_mask, ACH_SQUAD_COMMS);
+                    set_toast(toast_text, sizeof(toast_text), &toast_timer, "SALA CROSS-PLAY SINCRONIZADA");
+                }
+                if (net->trucks_dirty) {
+                    net->trucks_dirty = false;
+                    for (int t = 0; t < MAX_TRUCKS; ++t) {
+                        proc_world->trucks[t].parts_installed = net->truck_parts[t];
+                        proc_world->trucks[t].repaired = (net->truck_parts[t] >= 5);
+                        survival->truck_parts_installed[t] = net->truck_parts[t];
+                    }
+                }
             }
 
             if (input.btn_pause) {
@@ -449,6 +605,7 @@ int main(void) {
                     float fz = player.pos[2] - cosf(player.yaw) * 2.4f;
                     float fp[3] = { fx, world_gen_sample_height(proc_world, fx, fz), fz };
                     if (survival_build(survival, BUILD_CAMPFIRE, fp, player.yaw) >= 0) {
+                        if (net->connected) vita_net_send_build(net, "campfire", fp, player.yaw);
                         if (save_ux0_unlock_achievement(&achievements_mask, ACH_FIRST_FIRE)) {
                             set_toast(toast_text, sizeof(toast_text), &toast_timer, "LOGRO: PRIMERA LLAMA (-50% FRIO)");
                         } else {
@@ -474,6 +631,7 @@ int main(void) {
                         float fz = player.pos[2] - cosf(player.yaw) * 3.8f;
                         float fp[3] = { fx, world_gen_sample_height(proc_world, fx, fz), fz };
                         if (survival_build(survival, BUILD_SHELTER, fp, player.yaw) >= 0) {
+                            if (net->connected) vita_net_send_build(net, "shelter", fp, player.yaw);
                             save_ux0_unlock_achievement(&achievements_mask, ACH_FIRST_SHELTER);
                             set_toast(toast_text, sizeof(toast_text), &toast_timer, "REFUGIO CONSTRUIDO (NV1)");
                         } else {
@@ -597,7 +755,7 @@ int main(void) {
                         if (proc_world->trucks[near_truck].repaired) {
                             snprintf(prompt_text, sizeof(prompt_text), "[X] CONDUCIR CAMIONETA %d HACIA EL PASO", near_truck + 1);
                         } else {
-                            snprintf(prompt_text, sizeof(prompt_text), "[X] INSTALAR PIEZA EN CAMIONETA %d (%u/3)",
+                            snprintf(prompt_text, sizeof(prompt_text), "[X] INSTALAR PIEZA EN CAMIONETA %d (%u/5)",
                                      near_truck + 1, (unsigned)proc_world->trucks[near_truck].parts_installed);
                         }
                     } else if (near_clue >= 0) {
@@ -635,11 +793,14 @@ int main(void) {
                                 survival->truck_parts_held--;
                                 tr->parts_installed++;
                                 survival->truck_parts_installed[near_truck] = tr->parts_installed;
-                                if (tr->parts_installed >= 3) {
+                                if (net->connected) {
+                                    vita_net_send_truck_install(net, near_truck, tr->parts_installed);
+                                }
+                                if (tr->parts_installed >= 5) {
                                     tr->repaired = true;
                                     save_ux0_unlock_achievement(&achievements_mask, ACH_TRUCK_MECHANIC);
                                     set_toast(toast_text, sizeof(toast_text), &toast_timer,
-                                              "CAMIONETA REPARADA 3/3! PULSA [X] PARA CONDUCIR");
+                                              "CAMIONETA REPARADA 5/5! PULSA [X] PARA CONDUCIR");
                                 } else {
                                     set_toast(toast_text, sizeof(toast_text), &toast_timer, "PIEZA INSTALADA EN LA CAMIONETA");
                                 }
@@ -672,6 +833,11 @@ int main(void) {
                                 villages->interiors[near_remodel].remodeled = true;
                                 villages->interiors[near_remodel].is_inhabited = true;
                                 remodeled_mask |= (1u << (uint32_t)near_remodel);
+                                if (net->connected) {
+                                    char bid[32];
+                                    snprintf(bid, sizeof(bid), "cabin-%d", near_remodel);
+                                    vita_net_send_remodel(net, bid);
+                                }
                                 save_ux0_unlock_achievement(&achievements_mask, ACH_REMODEL_CABIN);
                                 set_toast(toast_text, sizeof(toast_text), &toast_timer,
                                           "CABANA REMODELADA: AHORA TIENE ESTUFA Y LUZ!");
@@ -687,6 +853,17 @@ int main(void) {
                                           npc->dialogue_lines[npc->current_line]);
                             }
                         }
+                    }
+                }
+
+                if (net->connected) {
+                    net_sync_accum += dt;
+                    if (net_sync_accum >= 0.085f) {
+                        net_sync_accum = 0.0f;
+                        uint8_t g_eq = 0;
+                        for (int g = 0; g < MAX_GARMENTS; ++g) if (survival->garments_equipped[g]) g_eq++;
+                        vita_net_send_move(net, player.pos, player.yaw, flashlight.enabled,
+                                           survival->cold_bar, survival->timber_count, g_eq);
                     }
                 }
 
@@ -720,6 +897,7 @@ int main(void) {
                         set_toast(toast_text, sizeof(toast_text), &toast_timer, "ERROR AL ESCRIBIR UX0:DATA");
                     }
                 } else {
+                    vita_net_disconnect(net);
                     refresh_slot_summaries(slot_cache, slot_valid);
                     screen = SCREEN_TITLE;
                 }
@@ -767,6 +945,7 @@ int main(void) {
             }
         } else if (screen == SCREEN_VICTORY || screen == SCREEN_GAMEOVER) {
             if (input.btn_interact || input.btn_pause) {
+                vita_net_disconnect(net);
                 atmo.dawn_mix = 0.0f;
                 refresh_slot_summaries(slot_cache, slot_valid);
                 screen = SCREEN_TITLE;
@@ -810,40 +989,51 @@ int main(void) {
             if (!first_frame_logged) boot_log("5: world_streamer_render");
             world_streamer_render(world, &frustum, player.pos, atmo.time_sec);
             if (!first_frame_logged) boot_log("6: village_render_scene");
-            village_render_scene(villages, survival, proc_world, journal, player.pos, atmo.time_sec);
+            village_render_scene(villages, survival, proc_world, journal, net, player.pos, atmo.time_sec);
         }
 
         /* Overlays 2D según pantalla */
         if (screen == SCREEN_TITLE) {
             vita_ui_begin();
             vita_ui_rect(0.0f, 0.0f, 960.0f, 544.0f, 0.01f, 0.02f, 0.06f, 0.62f);
-            vita_ui_rect(120.0f, 54.0f, 720.0f, 436.0f, 0.03f, 0.05f, 0.11f, 0.90f);
-            vita_ui_rect_outline(120.0f, 54.0f, 720.0f, 436.0f, 2.0f, 0.35f, 0.65f, 0.95f, 0.95f);
+            vita_ui_rect(120.0f, 44.0f, 720.0f, 456.0f, 0.03f, 0.05f, 0.11f, 0.90f);
+            vita_ui_rect_outline(120.0f, 44.0f, 720.0f, 456.0f, 2.0f, 0.35f, 0.65f, 0.95f, 0.95f);
 
-            vita_ui_text(160.0f, 78.0f, 2.4f, 0.92f, 0.96f, 1.0f, 1.0f, "SIERRA NOCTURNA");
-            vita_ui_text(162.0f, 114.0f, 1.25f, 0.55f, 0.80f, 1.0f, 1.0f,
+            vita_ui_text(160.0f, 64.0f, 2.3f, 0.92f, 0.96f, 1.0f, 1.0f, "SIERRA NOCTURNA");
+            vita_ui_text(162.0f, 98.0f, 1.2f, 0.55f, 0.80f, 1.0f, 1.0f,
                          "SUPERVIVENCIA EN VENTISCA - EDICION NATIVA PLAYSTATION VITA");
 
-            const char *opts[2] = {
-                "NUEVA PARTIDA: HARDCORE (15:00 HELICOPTERO)",
-                "NUEVA PARTIDA: RELAJADO (REPARAR 1 DE 5 CAMIONETAS -> FIN)"
+            char online_opt[96];
+            snprintf(online_opt, sizeof(online_opt),
+                     "ONLINE CROSS-PLAY (WEB/VITA): %s:%u [%s] (%s)",
+                     net_host, (unsigned)net_port, net_room,
+                     online_diff == MODE_RELAXED ? "RELAJADO" : "HARDCORE");
+
+            const char *opts[3] = {
+                "NUEVA PARTIDA OFFLINE: HARDCORE (15:00 HELICOPTERO)",
+                "NUEVA PARTIDA OFFLINE: RELAJADO (5 PIEZAS / CAMIONETA)",
+                online_opt
             };
-            for (int i = 0; i < 2; ++i) {
-                float y = 160.0f + (float)i * 44.0f;
+            for (int i = 0; i < 3; ++i) {
+                float y = 132.0f + (float)i * 40.0f;
                 bool sel = (title_cursor == i);
-                vita_ui_rect(155.0f, y, 650.0f, 36.0f,
+                vita_ui_rect(155.0f, y, 650.0f, 34.0f,
                              sel ? 0.14f : 0.06f, sel ? 0.28f : 0.10f, sel ? 0.48f : 0.18f, 0.95f);
-                if (sel) vita_ui_rect_outline(155.0f, y, 650.0f, 36.0f, 2.0f, 1.0f, 0.78f, 0.25f, 1.0f);
-                vita_ui_text(172.0f, y + 10.0f, 1.4f, 1.0f, sel ? 0.92f : 0.82f, sel ? 0.50f : 0.92f, 1.0f,
+                if (sel) vita_ui_rect_outline(155.0f, y, 650.0f, 34.0f, 2.0f,
+                                              (i == 2) ? 0.35f : 1.0f, (i == 2) ? 0.92f : 0.78f, (i == 2) ? 0.65f : 0.25f, 1.0f);
+                vita_ui_text(170.0f, y + 10.0f, 1.28f,
+                             (i == 2 && sel) ? 0.55f : 1.0f,
+                             sel ? 0.95f : 0.82f,
+                             (i == 2) ? 0.78f : (sel ? 0.50f : 0.92f), 1.0f,
                              "%s %s", sel ? ">" : " ", opts[i]);
             }
 
-            vita_ui_text(160.0f, 264.0f, 1.3f, 0.65f, 0.85f, 1.0f, 1.0f,
+            vita_ui_text(160.0f, 262.0f, 1.25f, 0.65f, 0.85f, 1.0f, 1.0f,
                          "PARTIDAS GUARDADAS EN UX0:DATA/SIERRANOCTURNA/:");
 
             for (int s = 0; s < SAVE_UX0_MAX_SLOTS; ++s) {
-                float y = 290.0f + (float)s * 42.0f;
-                bool sel = (title_cursor == (2 + s));
+                float y = 286.0f + (float)s * 40.0f;
+                bool sel = (title_cursor == (3 + s));
                 vita_ui_rect(155.0f, y, 650.0f, 34.0f,
                              sel ? 0.14f : 0.05f, sel ? 0.26f : 0.08f, sel ? 0.44f : 0.14f, 0.95f);
                 if (sel) vita_ui_rect_outline(155.0f, y, 650.0f, 34.0f, 1.5f, 1.0f, 0.78f, 0.25f, 1.0f);
@@ -866,13 +1056,13 @@ int main(void) {
             }
 
             if (toast_timer > 0.0f) {
-                vita_ui_text(160.0f, 430.0f, 1.3f, 1.0f, 0.55f, 0.35f, 1.0f, "%s", toast_text);
+                vita_ui_text(160.0f, 424.0f, 1.25f, 1.0f, 0.55f, 0.35f, 1.0f, "%s", toast_text);
             }
-            vita_ui_text(160.0f, 456.0f, 1.25f, 0.75f, 0.88f, 1.0f, 1.0f,
-                         "[DPAD ARRIBA/ABAJO] ELEGIR   [CRUZ X] EMPEZAR / CARGAR");
+            vita_ui_text(160.0f, 450.0f, 1.15f, 0.75f, 0.88f, 1.0f, 1.0f,
+                         "[DPAD ARRIBA/ABAJO] ELEGIR  [IZQ/DER] MODO ONLINE  [CRUZ X] EMPEZAR");
             vita_ui_end();
         } else if (screen == SCREEN_PLAYING) {
-            draw_hud_and_prompts(&player, survival, journal, villages, proc_world,
+            draw_hud_and_prompts(&player, survival, journal, villages, proc_world, net,
                                  prompt_text, toast_text, toast_timer,
                                  achievements_mask, active_save_slot, flashlight.enabled);
         } else if (screen == SCREEN_PAUSED) {

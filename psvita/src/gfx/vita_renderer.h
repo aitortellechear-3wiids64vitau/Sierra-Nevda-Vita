@@ -133,6 +133,14 @@ void vita_ui_end(void);
 void vita_ui_rect(float x, float y, float w, float h, float r, float g, float b, float a);
 void vita_ui_rect_outline(float x, float y, float w, float h, float thickness,
                           float r, float g, float b, float a);
+void vita_ui_tri(float x0, float y0, float x1, float y1, float x2, float y2,
+                 float r, float g, float b, float a);
+void vita_ui_line(float x0, float y0, float x1, float y1, float thickness,
+                  float r, float g, float b, float a);
+void vita_ui_circle_filled(float cx, float cy, float radius, int segs,
+                           float r, float g, float b, float a);
+void vita_ui_circle_outline(float cx, float cy, float radius, float thickness, int segs,
+                            float r, float g, float b, float a);
 void vita_ui_text(float x, float y, float scale, float r, float g, float b, float a,
                   const char *fmt, ...);
 

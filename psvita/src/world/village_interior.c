@@ -60,7 +60,7 @@ void village_manager_init_seeded(VillageManager *vm, const ProceduralWorldSeed *
         .dialogue_lines = {
             "CALIENTATE JUNTO A LA ESTUFA. BUSCA PRENDAS Y 4 PISTAS.",
             "EN MODO HARDCORE EL HELICOPTERO ESTA JUNTO A LA TORRE.",
-            "EN MODO RELAJADO REPARA UNA CAMIONETA CON 3 PIEZAS."
+            "EN MODO RELAJADO REPARA UNA CAMIONETA CON 5 PIEZAS."
         },
         .line_count = 3,
         .gives_clue_hint = true
@@ -69,7 +69,7 @@ void village_manager_init_seeded(VillageManager *vm, const ProceduralWorldSeed *
         .name = "TOMAS (MECANICO)",
         .world_pos = { ws->zones[4].x + 1.1f, y4, ws->zones[4].z + 0.5f },
         .dialogue_lines = {
-            "LAS 5 CAMIONETAS DEL VALLE NECESITAN 3 PIEZAS CADA UNA.",
+            "LAS 5 CAMIONETAS DEL VALLE NECESITAN 5 PIEZAS CADA UNA.",
             "PUEDES REMODELAR CABANAS ABANDONADAS CON [X] POR 2 MADERA."
         },
         .line_count = 2,
@@ -480,6 +480,7 @@ static void render_helicopter(const float pos[3], float time_sec) {
 
 void village_render_scene(const VillageManager *vm, const SurvivalState *surv,
                           const ProceduralWorldSeed *ws, const ClueJournal *journal,
+                          const VitaNetClient *net,
                           const float cam_pos[3], float time_sec) {
     /* 1. Edificios / Refugios / Tienda */
     if (vm) {
@@ -620,6 +621,35 @@ void village_render_scene(const VillageManager *vm, const SurvivalState *surv,
                 vita_renderer_draw_box(cl->world_pos[0], cl->world_pos[1] + bob, cl->world_pos[2],
                                        0.42f, 0.42f, 0.26f, time_sec * 1.1f,
                                        VITA_MAT_SOLID_WHITE, 1.0f, 0.85f, 0.35f, 0.65f);
+            }
+        }
+    }
+
+    /* 5. Companeros Online (Web <-> PS Vita / PS Vita <-> Web) */
+    if (net && net->connected) {
+        for (int i = 0; i < MAX_REMOTE_PLAYERS; ++i) {
+            const RemoteSurvivor *rp = &net->remotes[i];
+            if (!rp->active) continue;
+            float rx = rp->pos[0];
+            float rz = rp->pos[2];
+            float ry = ws ? world_gen_sample_height(ws, rx, rz) : (rp->pos[1] - 1.72f);
+            float dx = rx - cam_pos[0], dz = rz - cam_pos[2];
+            if (dx * dx + dz * dz > 58.0f * 58.0f) continue;
+
+            float cr = rp->is_vita ? 0.20f : 0.85f;
+            float cg = rp->is_vita ? 0.58f : 0.44f;
+            float cb = rp->is_vita ? 0.88f : 0.20f;
+            /* Piernas, torso y cabeza del explorador remoto */
+            vita_renderer_draw_cylinder(rx, ry, rz, 0.20f, 0.78f, VITA_MAT_METAL, 0.16f, 0.18f, 0.24f, 0.05f);
+            vita_renderer_draw_cylinder(rx, ry + 0.76f, rz, 0.25f, 0.72f, VITA_MAT_WOOD, cr, cg, cb, 0.18f);
+            vita_renderer_draw_box(rx, ry + 1.62f, rz, 0.30f, 0.30f, 0.30f, rp->yaw,
+                                   VITA_MAT_SOLID_WHITE, 0.94f, 0.82f, 0.70f, 0.15f);
+            /* Haz frontal visible si su linterna esta encendida */
+            if (rp->flashlight_on) {
+                float fx = sinf(rp->yaw), fz = -cosf(rp->yaw);
+                vita_renderer_draw_box(rx + fx * 1.15f, ry + 1.32f, rz + fz * 1.15f,
+                                       0.22f, 0.22f, 1.85f, rp->yaw,
+                                       VITA_MAT_SOLID_WHITE, 1.0f, 0.92f, 0.72f, 0.85f);
             }
         }
     }

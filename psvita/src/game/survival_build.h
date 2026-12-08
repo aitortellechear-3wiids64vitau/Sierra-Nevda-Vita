@@ -42,7 +42,7 @@ typedef struct {
     uint16_t scrap_count;
     uint8_t truck_parts_held;
     int8_t  active_truck_idx; // 0..4 camionetas del valle
-    uint8_t truck_parts_installed[5]; // 0..3 piezas por camioneta
+    uint8_t truck_parts_installed[5]; // 0..5 piezas por camioneta
     BuiltStructure structures[MAX_BUILT_STRUCTURES];
     uint8_t structure_count;
     bool    near_campfire;

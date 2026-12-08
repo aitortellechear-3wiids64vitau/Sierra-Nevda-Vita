@@ -56,7 +56,7 @@ export interface RustedTruckState {
   y: number;
   z: number;
   yaw: number;
-  partsInstalled: number; // 0..3 (3 = reparada y conducible)
+  partsInstalled: number; // 0..5 (5 = reparada y conducible)
 }
 
 export interface BuiltStructure {
@@ -220,6 +220,9 @@ export interface TelemetrySnapshot {
   hardcoreTimeLeftSec: number;
   zoneName: string;
   distanceToBeacon: number;
+  objectiveLabel: string;
+  objectiveBearingRad: number;
+  objectiveDistM: number;
   nearbyPrompt: string | null;
   nearbyStructureId: string | null;
   nearbyStructureKind: 'campfire' | 'shelter' | null;
