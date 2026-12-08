@@ -52,6 +52,8 @@ typedef struct {
     uint16_t footprint_head;
     int32_t center_cx, center_cz;
     const ProceduralWorldSeed *seed_world;
+    uint8_t build_cursor;
+    bool build_pending;
 } WorldStreamer;
 
 void world_streamer_init(WorldStreamer *ws, const ProceduralWorldSeed *seed_world);
