@@ -186,14 +186,23 @@ void world_streamer_update(WorldStreamer *ws, float player_x, float player_z, fl
     if (new_cx != ws->center_cx || new_cz != ws->center_cz) {
         ws->center_cx = new_cx;
         ws->center_cz = new_cz;
-
-        int slot = 0;
-        for (int dz = -ACTIVE_CHUNK_RADIUS; dz <= ACTIVE_CHUNK_RADIUS; ++dz) {
-            for (int dx = -ACTIVE_CHUNK_RADIUS; dx <= ACTIVE_CHUNK_RADIUS; ++dx) {
-                TerrainChunk *c = &ws->chunks[slot++];
-                build_chunk_geometry(c, new_cx + dx, new_cz + dz, ws->seed_world);
-            }
+        ws->build_cursor = 0;
+        ws->build_pending = true;
+        for (int i = 0; i < MAX_ACTIVE_CHUNKS; ++i) {
+            ws->chunks[i].loaded = false;
         }
+    }
+
+    /* Build at most one terrain chunk per frame. This lets VitaGL present
+       the title/loading screen immediately instead of blocking on all 9. */
+    if (ws->build_pending && ws->build_cursor < MAX_ACTIVE_CHUNKS) {
+        const int side = ACTIVE_CHUNK_RADIUS * 2 + 1;
+        int slot = (int)ws->build_cursor;
+        int dx = (slot % side) - ACTIVE_CHUNK_RADIUS;
+        int dz = (slot / side) - ACTIVE_CHUNK_RADIUS;
+        build_chunk_geometry(&ws->chunks[slot], new_cx + dx, new_cz + dz, ws->seed_world);
+        ws->build_cursor++;
+        if (ws->build_cursor >= MAX_ACTIVE_CHUNKS) ws->build_pending = false;
     }
 
     for (int i = 0; i < MAX_FOOTPRINTS; ++i) {
