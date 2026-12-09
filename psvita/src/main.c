@@ -379,12 +379,10 @@ int main(void) {
                            SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
     if (clr >= 0) sceIoClose(clr);
 
+    boot_log("BOOT_BUILD_2026-12-09_RENDERER_DIAGNOSTIC");
     boot_log("1: init renderer");
-    if (!vita_renderer_init()) {
-        boot_log("1b: vita_renderer_init FAILED");
-        sceKernelExitProcess(-1);
-        return -1;
-    }
+    (void)vita_renderer_init();
+    boot_log("1c: renderer init call completed");
 
     boot_log("2: init sensors");
     vita_sensors_init();
